@@ -1,0 +1,20 @@
+services:
+  viofosync-fleet:
+    image: ghcr.io/trailmasterd/viofosync-fleet:latest
+    container_name: viofosync-fleet
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/data
+      - /mnt/dashcams:/recordings:rw
+    environment:
+      TZ: America/New_York
+      PATCH_NVENC_PROBE: "true"
+      PORTAL_CONTAINER_NAME: viofosync-fleet
+      # PORT_RANGE_START: "8101"
+      # FLEET_NETWORK: viofosync-fleet
+      # Only needed if the portal cannot detect its own bind-mount sources:
+      # HOST_DATA_DIR: /opt/stacks/viofosync-fleet/data
+      # HOST_RECORDINGS_DIR: /mnt/dashcams

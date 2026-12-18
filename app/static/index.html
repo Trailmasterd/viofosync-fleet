@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ViofoSync Fleet</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23f59e0b'/><path d='M12 40h40l-4-14H16z' fill='%230b0f14'/><circle cx='22' cy='44' r='5' fill='%23f59e0b'/><circle cx='42' cy='44' r='5' fill='%23f59e0b'/></svg>">
+<style>
+:root{
+  --bg:#0b0f14; --bg2:#111720; --card:#151c26; --card2:#1b2431; --line:#243040;
+  --text:#e6edf3; --muted:#8b98a8; --accent:#f59e0b; --accent2:#fbbf24;
+  --ok:#22c55e; --warn:#eab308; --bad:#ef4444; --info:#38bdf8; --off:#64748b;
+  --radius:12px; --shadow:0 8px 30px rgba(0,0,0,.45);
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--accent2)}
+.hidden{display:none!important}
+
+/* ---------- top bar ---------- */
+.topbar{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var(--bg2);
+  border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:.2px}
+.brand .logo{width:30px;height:30px;border-radius:8px;background:var(--accent);display:grid;place-items:center;color:#0b0f14;font-weight:900}
+.brand small{color:var(--muted);font-weight:500;font-size:12px}
+.spacer{flex:1}
+.sysinfo{color:var(--muted);font-size:12px;display:flex;gap:12px;flex-wrap:wrap}
+.sysinfo b{color:var(--text);font-weight:600}
+
+/* ---------- buttons ---------- */
+.btn{border:1px solid var(--line);background:var(--card2);color:var(--text);padding:7px 12px;border-radius:8px;
+  cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background .12s,border-color .12s;white-space:nowrap}
+.btn:hover{background:#223043;border-color:#33455c}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#0b0f14;font-weight:700}
+.btn.primary:hover{background:var(--accent2)}
+.btn.danger{color:#fecaca;border-color:#5b2323}
+.btn.danger:hover{background:#3a1717}
+.btn.sm{padding:5px 9px;font-size:12.5px;border-radius:7px}
+.btn.ghost{background:transparent}
+
+/* ---------- overview ---------- */
+main{padding:20px;max-width:1500px;margin:0 auto}
+.summary{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px 16px;min-width:130px}
+.stat .n{font-size:22px;font-weight:700}
+.stat .l{color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;display:flex;flex-direction:column;gap:12px;
+  transition:border-color .15s,transform .15s}
+.card:hover{border-color:#34465c}
+.card-head{display:flex;align-items:flex-start;gap:10px}
+.card-head h3{margin:0;font-size:17px;cursor:pointer}
+.card-head h3:hover{color:var(--accent2)}
+.slug{color:var(--muted);font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.meta{color:var(--muted);font-size:12.5px;margin-top:2px;overflow:hidden;text-overflow:ellipsis}
+.badge{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:999px;
+  border:1px solid var(--line);background:var(--bg2);text-transform:capitalize;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--off);display:inline-block;flex:none}
+.dot.running,.dot.online{background:var(--ok);box-shadow:0 0 6px rgba(34,197,94,.7)}
+.dot.setup{background:var(--info)}
+.dot.starting,.dot.restarting,.dot.timeout{background:var(--warn)}
+.dot.error,.dot.unreachable{background:var(--bad)}
+.dot.stopped,.dot.missing{background:var(--off)}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+.kv div{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:0}
+.kv .k{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+.kv .v{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+.tag{font-size:11px;padding:1px 6px;border-radius:5px;background:#2a2410;color:var(--accent2);border:1px solid #4a3b12;margin-left:6px}
+.empty{border:1px dashed var(--line);border-radius:var(--radius);padding:50px 20px;text-align:center;color:var(--muted)}
+.empty h2{color:var(--text);margin-top:0}
+.banner{background:#3a2a0a;border:1px solid #6b4d10;color:#fde68a;padding:10px 14px;border-radius:10px;margin-bottom:16px}
+
+/* ---------- viewer ---------- */
+#viewer{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);z-index:30}
+.fleetbar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--bg2);border-bottom:1px solid var(--line);height:46px}
+.fleetbar select{background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:180px;max-width:40vw}
+.fleetbar .title{font-weight:600;margin-left:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#frame{flex:1;width:100%;border:0;background:#000}
+.frame-msg{position:absolute;left:50%;top:60px;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);
+  padding:10px 16px;border-radius:10px;color:var(--muted);z-index:31}
+
+/* ---------- modal ---------- */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);width:100%;max-width:520px;
+  max-height:92vh;display:flex;flex-direction:column}
+.modal.wide{max-width:960px}
+.modal header{display:flex;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}
+.modal header h2{margin:0;font-size:17px;flex:1}
+.modal .body{padding:16px 18px;overflow:auto}
+.modal footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
+label.f{display:block;margin-bottom:12px}
+label.f span.lbl{display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
+label.f input[type=text],label.f input[type=number],label.f textarea{width:100%;background:var(--bg2);border:1px solid var(--line);
+  border-radius:8px;padding:8px 10px;outline:none}
+label.f input:focus,label.f textarea:focus{border-color:var(--accent)}
+label.f small{color:var(--muted);font-size:11.5px}
+.check{display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer}
+.switch{display:flex;align-items:center;justify-content:space-between;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:12px}
+pre.logs{background:#06090d;border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;height:60vh;overflow:auto;
+  font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:#cbd5e1}
+.err{color:#fca5a5;font-size:13px;min-height:18px}
+.muted{color:var(--muted)}
+.x{background:none;border:0;color:var(--muted);font-size:20px;cursor:pointer;line-height:1}
+.x:hover{color:var(--text)}
+
+/* ---------- toasts ---------- */
+#toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:80}
+.toast{background:var(--card2);border:1px solid var(--line);border-left:4px solid var(--info);padding:10px 14px;border-radius:8px;
+  box-shadow:var(--shadow);max-width:420px;animation:in .18s ease-out}
+.toast.ok{border-left-color:var(--ok)} .toast.bad{border-left-color:var(--bad)}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.25);border-top-color:var(--text);border-radius:50%;animation:rot .8s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+@media (max-width:640px){
+  main{padding:12px}.grid{grid-template-columns:1fr}
+  .fleetbar .title{display:none}.sysinfo{display:none}
+}
+</style>
+</head>
+<body>
+
+<!-- ======================= OVERVIEW ======================= -->
+<div id="overview">
+  <div class="topbar">
+    <div class="brand"><div class="logo">V</div>ViofoSync Fleet <small id="ver"></small></div>
+    <div class="spacer"></div>
+    <div class="sysinfo" id="sysinfo"></div>
+    <button class="btn" id="btn-refresh" title="Refresh now">&#8635; Refresh</button>
+    <button class="btn" id="btn-pull" title="Pull robxyz/viofosync:latest and refresh the NVENC patch">&#11015; Pull Latest viofosync</button>
+    <button class="btn primary" id="btn-add">+ Add Truck</button>
+  </div>
+  <main>
+    <div id="banner" class="banner hidden"></div>
+    <div class="summary" id="summary"></div>
+    <div class="grid" id="grid"></div>
+    <div class="empty hidden" id="empty">
+      <h2>No trucks yet</h2>
+      <p>Click <b>+ Add Truck</b> to create the first viofosync container. Each truck gets its own container, port and <code>/recordings/&lt;slug&gt;</code> folder.</p>
+    </div>
+  </main>
+</div>
+
+<!-- ======================= VIEWER ======================= -->
+<div id="viewer" class="hidden">
+  <div class="fleetbar">
+    <button class="btn sm" id="btn-back">&#8592; Fleet Overview</button>
+    <select id="truck-switch" title="Switch truck"></select>
+    <span class="title" id="viewer-title"></span>
+    <div class="spacer"></div>
+    <button class="btn sm" id="btn-reload-frame" title="Reload truck view">&#8635;</button>
+    <a class="btn sm" id="btn-newtab" target="_blank" rel="noopener">Open in New Tab &#8599;</a>
+    <button class="btn sm" id="btn-viewer-logs">Logs</button>
+  </div>
+  <div id="frame-msg" class="frame-msg hidden"></div>
+  <iframe id="frame" title="Truck viofosync" allow="fullscreen"></iframe>
+</div>
+
+<div id="modal-root"></div>
+<div id="toasts"></div>
+
+<script>
+"use strict";
+const state = { trucks: [], system: null, view: null, timer: null, slugTouched: false };
+
+const $ = (s, el=document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function api(path, opts={}) {
+  const o = { headers: {}, ...opts };
+  if (o.body && typeof o.body !== "string") { o.body = JSON.stringify(o.body); o.headers["Content-Type"] = "application/json"; }
+  let r;
+  try { r = await fetch(path, o); } catch (e) { throw new Error("Portal unreachable: " + e.message); }
+  let data = null;
+  const ct = r.headers.get("content-type") || "";
+  if (ct.includes("application/json")) { try { data = await r.json(); } catch(e) {} }
+  else { data = await r.text(); }
+  if (!r.ok) {
+    let msg = (data && data.detail) ? data.detail : (r.status + " " + r.statusText);
+    if (Array.isArray(msg)) msg = msg.map(m => m.msg || JSON.stringify(m)).join("; ");
+    throw new Error(msg);
+  }
+  return data;
+}
+
+function toast(msg, kind="") {
+  const t = document.createElement("div");
+  t.className = "toast " + kind;
+  t.textContent = msg;
+  $("#toasts").appendChild(t);
+  setTimeout(() => t.remove(), kind === "bad" ? 8000 : 4500);
+}
+
+function fmtBytes(n) {
+  if (n === null || n === undefined) return "…";
+  if (n === 0) return "0 B";
+  const u = ["B","KB","MB","GB","TB","PB"]; let i = 0; let v = n;
+  while (v >= 1024 && i < u.length-1) { v /= 1024; i++; }
+  return (v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)) + " " + u[i];
+}
+
+function truckUrl(t) { return "http://" + window.location.hostname + ":" + t.port + "/"; }
+
+function liveLabel(t) {
+  const l = t.live || {};
+  if (t.state !== "running") return { cls: t.state, text: t.state === "missing" ? "container missing" : t.state };
+  switch (l.live) {
+    case "online": return { cls: "online", text: "online" };
+    case "setup": return { cls: "setup", text: "needs setup" };
+    case "timeout": return { cls: "timeout", text: "starting / timeout" };
+    case "unreachable": return { cls: "unreachable", text: "unreachable" };
+    case "error": return { cls: "error", text: "HTTP " + l.http_status };
+    default: return { cls: "starting", text: "checking…" };
+  }
+}
+
+/* ---------------- data loading ---------------- */
+async function loadSystem() {
+  try {
+    const s = await api("/api/system");
+    state.system = s;
+    $("#ver").textContent = "v" + s.version;
+    const hp = s.host_paths || {};
+    $("#sysinfo").innerHTML =
+      "<span>Docker: <b>" + (s.docker_ok ? "connected" : "unavailable") + "</b></span>" +
+      "<span>viofosync: <b>" + esc(s.viofo_image_id || "not pulled") + "</b></span>" +
+      "<span>Network: <b>" + esc(s.network) + "</b></span>";
+    const banner = $("#banner");
+    const problems = [];
+    if (!s.docker_ok) problems.push("The portal cannot reach the Docker socket (/var/run/docker.sock).");
+    if (hp.errors && hp.errors.length) problems.push(...hp.errors);
+    banner.classList.toggle("hidden", problems.length === 0);
+    banner.innerHTML = problems.map(esc).join("<br>");
+  } catch (e) { /* ignore */ }
+}
+
+async function loadTrucks(showErr=true) {
+  try {
+    const d = await api("/api/trucks");
+    state.trucks = d.trucks || [];
+    renderOverview();
+    renderSwitch();
+  } catch (e) { if (showErr) toast(e.message, "bad"); }
+}
+
+/* ---------------- overview rendering ---------------- */
+function renderOverview() {
+  const grid = $("#grid");
+  const trucks = state.trucks;
+  $("#empty").classList.toggle("hidden", trucks.length !== 0);
+  const running = trucks.filter(t => t.state === "running").length;
+  const online = trucks.filter(t => t.live && t.live.live === "online").length;
+  const issues = trucks.filter(t => ["error","missing","restarting"].includes(t.state) || (t.state === "running" && t.live && ["unreachable","error"].includes(t.live.live))).length;
+  const bytes = trucks.reduce((a,t) => a + ((t.storage && t.storage.bytes) || 0), 0);
+  $("#summary").innerHTML = trucks.length ? (
+    stat(trucks.length, "Trucks") + stat(running, "Containers running") + stat(online, "Web UI online") +
+    stat(issues, "Need attention") + stat(fmtBytes(bytes), "Recordings stored")) : "";
+  grid.innerHTML = trucks.map(cardHtml).join("");
+}
+function stat(n, l) { return '<div class="stat"><div class="n">' + esc(n) + '</div><div class="l">' + esc(l) + '</div></div>'; }
+
+function cardHtml(t) {
+  const live = liveLabel(t);
+  const st = t.storage || {};
+  const storage = st.bytes === null || st.bytes === undefined ? '<span class="spin"></span>' :
+    fmtBytes(st.bytes) + (st.files !== null && st.files !== undefined ? ' <span class="muted">(' + st.files + ' files)</span>' : "") +
+    (st.calculating ? ' <span class="spin" title="recalculating"></span>' : "");
+  const meta = [t.driver ? "Driver: " + t.driver : "", t.notes || ""].filter(Boolean).join(" · ");
+  const running = t.state === "running" || t.state === "restarting";
+  return '<div class="card" data-slug="' + esc(t.slug) + '">' +
+    '<div class="card-head"><div style="min-width:0">' +
+      '<h3 data-act="open">' + esc(t.name) + (t.update_available ? '<span class="tag" title="A newer viofosync image is available; recreate to apply">update</span>' : '') + '</h3>' +
+      '<div class="slug">' + esc(t.slug) + ' · ' + esc(t.container_name) + '</div>' +
+      (meta ? '<div class="meta" title="' + esc(meta) + '">' + esc(meta) + '</div>' : '') +
+    '</div><span class="badge" title="' + esc((t.container && t.container.docker_status) || "") + '"><span class="dot ' + esc(t.state) + '"></span>' + esc(t.state) + '</span></div>' +
+    '<div class="kv">' +
+      '<div><div class="k">Live status</div><div class="v"><span class="dot ' + esc(live.cls) + '"></span> ' + esc(live.text) + '</div></div>' +
+      '<div><div class="k">LAN port</div><div class="v"><a href="' + esc(truckUrl(t)) + '" target="_blank" rel="noopener">' + esc(t.port) + '</a></div></div>' +
+      '<div><div class="k">Storage</div><div class="v">' + storage + '</div></div>' +
+      '<div><div class="k">GPU</div><div class="v">' + (t.gpu ? (t.nvenc_patch ? "GPU &middot; NVENC fix" : "GPU") : "CPU only") + (t.image_id ? ' <span class="muted">· ' + esc(t.image_id) + '</span>' : '') + '</div></div>' +
+    '</div>' +
+    '<div class="actions">' +
+      '<button class="btn sm primary" data-act="open">Open</button>' +
+      (running ? '<button class="btn sm" data-act="stop">Stop</button>' : '<button class="btn sm" data-act="start">' + (t.state === "missing" ? "Recreate" : "Start") + '</button>') +
+      '<button class="btn sm" data-act="restart"' + (t.state === "missing" ? " disabled" : "") + '>Restart</button>' +
+      '<button class="btn sm" data-act="logs">Logs</button>' +
+      '<button class="btn sm" data-act="edit">Edit</button>' +
+      '<button class="btn sm danger" data-act="delete">Delete</button>' +
+    '</div></div>';
+}
+
+$("#grid").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-act]");
+  if (!btn) return;
+  const card = btn.closest(".card");
+  const slug = card && card.dataset.slug;
+  const t = state.trucks.find(x => x.slug === slug);
+  if (!t) return;
+  const act = btn.dataset.act;
+  if (act === "open") return openViewer(slug);
+  if (act === "logs") return showLogs(slug);
+  if (act === "edit") return showTruckForm(t);
+  if (act === "delete") return showDelete(t);
+  if (["start","stop","restart"].includes(act)) {
+    btn.disabled = true;
+    try {
+      const r = await api("/api/trucks/" + encodeURIComponent(slug) + "/" + act, { method: "POST" });
+      toast(t.name + ": " + (r.action || act) + " OK", "ok");
+    } catch (e) { toast(e.message, "bad"); }
+    await loadTrucks();
+  }
+});
+
+/* ---------------- viewer ---------------- */
+function openViewer(slug) {
+  location.hash = "#/truck/" + encodeURIComponent(slug);
+}
+function closeViewer() { location.hash = "#/"; }
+
+function renderSwitch() {
+  const sel = $("#truck-switch");
+  const cur = state.view;
+  sel.innerHTML = state.trucks.map(t => {
+    const l = liveLabel(t);
+    const mark = l.cls === "online" ? "🟢" : (["error","unreachable"].includes(l.cls) ? "🔴" : (t.state === "running" ? "🟡" : "⚪"));
+    return '<option value="' + esc(t.slug) + '"' + (t.slug === cur ? " selected" : "") + '>' + mark + " " + esc(t.name) + " · :" + esc(t.port) + '</option>';
+  }).join("");
+}
+
+function applyRoute() {
+  const m = location.hash.match(/^#\/truck\/([^\/?#]+)/);
+  const viewer = $("#viewer");
+  if (!m) {
+    state.view = null;
+    viewer.classList.add("hidden");
+    $("#overview").classList.remove("hidden");
+    $("#frame").src = "about:blank";
+    document.title = "ViofoSync Fleet";
+    return;
+  }
+  const slug = decodeURIComponent(m[1]);
+  const t = state.trucks.find(x => x.slug === slug);
+  $("#overview").classList.add("hidden");
+  viewer.classList.remove("hidden");
+  if (!t) {
+    if (state.trucks.length === 0) { state.view = slug; return; } // wait for first load
+    toast("Truck '" + slug + "' not found", "bad");
+    closeViewer();
+    return;
+  }
+  const changed = state.view !== slug || !$("#frame").src.startsWith(truckUrl(t));
+  state.view = slug;
+  renderSwitch();
+  $("#viewer-title").textContent = t.name;
+  $("#btn-newtab").href = truckUrl(t);
+  document.title = t.name + " — ViofoSync Fleet";
+  const msg = $("#frame-msg");
+  if (t.state !== "running") {
+    msg.classList.remove("hidden");
+    msg.textContent = t.name + " container is " + t.state + ". Start it from the Fleet Overview.";
+  } else { msg.classList.add("hidden"); }
+  if (changed) $("#frame").src = truckUrl(t);
+}
+
+$("#btn-back").onclick = closeViewer;
+$("#truck-switch").onchange = (e) => openViewer(e.target.value);
+$("#btn-reload-frame").onclick = () => { const f = $("#frame"); f.src = f.src; };
+$("#btn-viewer-logs").onclick = () => { if (state.view) showLogs(state.view); };
+window.addEventListener("hashchange", applyRoute);
+
+/* ---------------- modals ---------------- */
+function modal({ title, body, footer, wide, onMount }) {
+  const root = $("#modal-root");
+  root.innerHTML = '<div class="overlay"><div class="modal' + (wide ? " wide" : "") + '" role="dialog" aria-modal="true">' +
+    '<header><h2>' + esc(title) + '</h2><button class="x" data-close aria-label="Close">&times;</button></header>' +
+    '<div class="body">' + body + '</div>' +
+    (footer ? '<footer>' + footer + '</footer>' : '') +
+    '</div></div>';
+  const close = () => { root.innerHTML = ""; document.removeEventListener("keydown", onKey); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  root.querySelector(".overlay").addEventListener("mousedown", (e) => { if (e.target.classList.contains("overlay")) close(); });
+  root.querySelectorAll("[data-close]").forEach(b => b.onclick = close);
+  if (onMount) onMount(root.querySelector(".modal"), close);
+  return close;
+}
+
+function slugify(name) {
+  return String(name || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/g, "");
+}
+
+function showTruckForm(existing) {
+  const edit = !!existing;
+  const t = existing || { name: "", slug: "", driver: "", notes: "", gpu: true, port: "" };
+  state.slugTouched = edit;
+  modal({
+    title: edit ? "Edit " + t.name : "Add Truck",
+    body:
+      '<label class="f"><span class="lbl">Truck name</span><input type="text" id="f-name" maxlength="80" value="' + esc(t.name) + '" placeholder="Truck 12"></label>' +
+      '<label class="f"><span class="lbl">Slug' + (edit ? " (cannot change)" : "") + '</span><input type="text" id="f-slug" maxlength="40" value="' + esc(t.slug) + '" ' + (edit ? "disabled" : "") + ' placeholder="truck-12">' +
+        '<small>Used for the container name <code>viofosync-&lt;slug&gt;</code> and folder <code>/recordings/&lt;slug&gt;</code>.</small></label>' +
+      '<label class="f"><span class="lbl">Driver (optional)</span><input type="text" id="f-driver" maxlength="120" value="' + esc(t.driver || "") + '"></label>' +
+      '<label class="f"><span class="lbl">Notes (optional)</span><textarea id="f-notes" rows="2" maxlength="500">' + esc(t.notes || "") + '</textarea></label>' +
+      '<div class="switch"><span>GPU acceleration (NVIDIA NVENC exports)</span><input type="checkbox" id="f-gpu" ' + (t.gpu !== false ? "checked" : "") + '></div>' +
+      '<label class="f"><span class="lbl">LAN port ' + (edit ? "" : "(blank = auto-assign)") + '</span><input type="number" id="f-port" min="1" max="65535" value="' + esc(t.port || "") + '" placeholder="auto"></label>' +
+      (edit ? '<label class="check"><input type="checkbox" id="f-recreate"> Recreate container now (applies latest viofosync image / NVENC patch)</label>' : '') +
+      '<div class="err" id="f-err"></div>',
+    footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" id="f-save">' + (edit ? "Save" : "Create Truck") + '</button>',
+    onMount: (m, close) => {
+      const name = $("#f-name", m), slug = $("#f-slug", m);
+      setTimeout(() => name.focus(), 30);
+      if (!edit) {
+        name.addEventListener("input", () => { if (!state.slugTouched) slug.value = slugify(name.value); });
+        slug.addEventListener("input", () => { state.slugTouched = slug.value.trim() !== ""; });
+        api("/api/ports/next").then(r => { $("#f-port", m).placeholder = "auto (" + r.port + ")"; }).catch(() => {});
+      }
+      const save = $("#f-save", m);
+      save.onclick = async () => {
+        const payload = {
+          name: name.value.trim(),
+          driver: $("#f-driver", m).value.trim(),
+          notes: $("#f-notes", m).value.trim(),
+          gpu: $("#f-gpu", m).checked,
+        };
+        const portVal = $("#f-port", m).value.trim();
+        if (portVal) payload.port = parseInt(portVal, 10);
+        if (!payload.name) { $("#f-err", m).textContent = "Truck name is required."; return; }
+        save.disabled = true; save.innerHTML = '<span class="spin"></span> ' + (edit ? "Saving…" : "Creating…");
+        try {
+          if (edit) {
+            if ($("#f-recreate", m).checked) payload.recreate = true;
+            await api("/api/trucks/" + encodeURIComponent(t.slug), { method: "PATCH", body: payload });
+            toast(payload.name + " saved", "ok");
+          } else {
+            payload.slug = slug.value.trim() || slugify(payload.name);
+            const r = await api("/api/trucks", { method: "POST", body: payload });
+            toast(r.name + " created on port " + r.port, "ok");
+          }
+          close();
+          await loadTrucks();
+        } catch (e) {
+          $("#f-err", m).textContent = e.message;
+          save.disabled = false; save.textContent = edit ? "Save" : "Create Truck";
+        }
+      };
+      m.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") save.click(); });
+    }
+  });
+}
+
+function showDelete(t) {
+  modal({
+    title: "Delete " + t.name + "?",
+    body:
+      '<p>This stops and removes the container <code>' + esc(t.container_name) + '</code> and removes the truck from the fleet.</p>' +
+      '<label class="check"><input type="checkbox" id="d-config" checked> Also delete its saved viofosync config (<code>/data/trucks/' + esc(t.slug) + '</code>)</label>' +
+      '<label class="check"><input type="checkbox" id="d-rec"> <span style="color:#fca5a5">Also permanently delete recordings in <code>/recordings/' + esc(t.slug) + '</code></span></label>' +
+      '<p class="muted">Recordings are preserved unless you check the box above.</p>' +
+      '<div class="err" id="d-err"></div>',
+    footer: '<button class="btn" data-close>Cancel</button><button class="btn danger" id="d-go">Delete Truck</button>',
+    onMount: (m, close) => {
+      $("#d-go", m).onclick = async () => {
+        const delRec = $("#d-rec", m).checked;
+        if (delRec && !confirm("Permanently delete all recordings for " + t.name + "? This cannot be undone.")) return;
+        const q = "?delete_recordings=" + delRec + "&delete_config=" + $("#d-config", m).checked;
+        try {
+          const r = await api("/api/trucks/" + encodeURIComponent(t.slug) + q, { method: "DELETE" });
+          toast(t.name + " deleted" + (r.recordings_preserved ? " (recordings preserved)" : " (recordings deleted)"), "ok");
+          close();
+          if (state.view === t.slug) closeViewer();
+          await loadTrucks();
+        } catch (e) { $("#d-err", m).textContent = e.message; }
+      };
+    }
+  });
+}
+
+async function showLogs(slug) {
+  const t = state.trucks.find(x => x.slug === slug);
+  let timer = null;
+  const close = modal({
+    title: "Logs — " + (t ? t.name : slug),
+    wide: true,
+    body: '<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+      '<label class="muted">Tail <select id="l-tail" style="background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:3px 6px"><option>100</option><option selected>200</option><option>500</option><option>1000</option></select></label>' +
+      '<label class="check" style="margin:0"><input type="checkbox" id="l-auto" checked> Auto-refresh</label>' +
+      '<button class="btn sm" id="l-refresh">Refresh</button><span class="err" id="l-err"></span></div>' +
+      '<pre class="logs" id="l-pre">Loading…</pre>',
+    footer: '<button class="btn" data-close>Close</button>',
+    onMount: async (m) => {
+      const pre = $("#l-pre", m);
+      const load = async () => {
+        try {
+          const r = await api("/api/trucks/" + encodeURIComponent(slug) + "/logs?tail=" + $("#l-tail", m).value);
+          const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+          pre.textContent = r.logs || "(no log output)";
+          if (atBottom) pre.scrollTop = pre.scrollHeight;
+          $("#l-err", m).textContent = "";
+        } catch (e) { $("#l-err", m).textContent = e.message; }
+      };
+      $("#l-refresh", m).onclick = load;
+      $("#l-tail", m).onchange = load;
+      await load();
+      pre.scrollTop = pre.scrollHeight;
+      timer = setInterval(() => { if (!document.body.contains(pre)) { clearInterval(timer); return; } if ($("#l-auto", m).checked) load(); }, 3000);
+    }
+  });
+}
+
+/* ---------------- pull latest ---------------- */
+async function pullLatest() {
+  const btn = $("#btn-pull");
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Pulling…';
+  try {
+    const r = await api("/api/image/pull", { method: "POST" });
+    const outdated = r.outdated_trucks || [];
+    const patch = r.patch ? (r.patch.status + (r.patch.detail ? " — " + r.patch.detail : "")) : "disabled";
+    modal({
+      title: "viofosync image",
+      body:
+        '<div class="kv" style="margin-bottom:12px">' +
+        '<div><div class="k">Image</div><div class="v">' + esc(r.image) + '</div></div>' +
+        '<div><div class="k">Result</div><div class="v">' + (r.updated ? "Updated " + esc(r.previous_id || "none") + " → " + esc(r.current_id) : "Already up to date (" + esc(r.current_id) + ")") + '</div></div>' +
+        '<div><div class="k">NVENC patch</div><div class="v" title="' + esc(patch) + '">' + esc(r.patch ? r.patch.status : "disabled") + '</div></div>' +
+        '<div><div class="k">Trucks on older image</div><div class="v">' + outdated.length + '</div></div></div>' +
+        (outdated.length ? '<p>Recreate these trucks to run the new image: <b>' + outdated.map(esc).join(", ") + '</b>. Config and recordings are kept.</p>'
+                         : '<p class="muted">All truck containers already use the current image. You can still recreate them to re-apply the NVENC patch.</p>') +
+        '<div class="err" id="p-err"></div>',
+      footer: '<button class="btn" data-close>Close</button>' +
+        '<button class="btn" id="p-all">Recreate all trucks</button>' +
+        (outdated.length ? '<button class="btn primary" id="p-out">Recreate ' + outdated.length + ' outdated</button>' : ''),
+      onMount: (m, close) => {
+        const run = async (onlyOutdated, b) => {
+          b.disabled = true; b.innerHTML = '<span class="spin"></span> Recreating…';
+          try {
+            const res = await api("/api/trucks-recreate-all", { method: "POST", body: { only_outdated: onlyOutdated } });
+            const failed = Object.keys(res.failed || {});
+            toast("Recreated " + res.recreated.length + " truck(s)" + (failed.length ? "; failed: " + failed.join(", ") : ""), failed.length ? "bad" : "ok");
+            close(); await loadTrucks(); await loadSystem();
+          } catch (e) { $("#p-err", m).textContent = e.message; b.disabled = false; }
+        };
+        if ($("#p-out", m)) $("#p-out", m).onclick = (e) => run(true, e.currentTarget);
+        $("#p-all", m).onclick = (e) => run(false, e.currentTarget);
+      }
+    });
+  } catch (e) { toast(e.message, "bad"); }
+  btn.disabled = false; btn.innerHTML = "&#11015; Pull Latest viofosync";
+}
+
+/* ---------------- wiring ---------------- */
+$("#btn-add").onclick = () => showTruckForm(null);
+$("#btn-pull").onclick = pullLatest;
+$("#btn-refresh").onclick = async () => { await Promise.all([loadTrucks(), loadSystem()]); };
+
+async function tick() {
+  if (!document.hidden) {
+    await loadTrucks(false);
+    if (state.view) applyRoute();
+  }
+}
+
+(async function init() {
+  await Promise.all([loadSystem(), loadTrucks()]);
+  applyRoute();
+  state.timer = setInterval(tick, 5000);
+  setInterval(() => { if (!document.hidden) loadSystem(); }, 30000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+"""Environment-driven configuration for the Fleet Portal."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+
+def _bool(value: str | None, default: bool) -> bool:
+    if value is None or value.strip() == "":
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _int(value: str | None, default: int) -> int:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+@dataclass
+class Settings:
+    data_dir: str = "/data"
+    recordings_dir: str = "/recordings"
+    host_data_dir: str | None = None
+    host_recordings_dir: str | None = None
+    portal_container_name: str | None = None
+    hostname: str | None = None
+    fleet_network: str = "viofosync-fleet"
+    viofo_image: str = "robxyz/viofosync:latest"
+    port_range_start: int = 8101
+    port_range_end: int = 8999
+    patch_nvenc_probe: bool = True
+    tz: str = "America/New_York"
+    puid: int = 1000
+    pgid: int = 1000
+    probe_timeout: float = 3.0
+    storage_cache_ttl: float = 120.0
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def fleet_file(self) -> str:
+        return os.path.join(self.data_dir, "fleet.json")
+
+    @property
+    def patches_dir(self) -> str:
+        return os.path.join(self.data_dir, "patches")
+
+    @classmethod
+    def from_env(cls, env: dict | None = None) -> "Settings":
+        e = os.environ if env is None else env
+        return cls(
+            data_dir=e.get("DATA_DIR", "/data"),
+            recordings_dir=e.get("RECORDINGS_DIR", "/recordings"),
+            host_data_dir=(e.get("HOST_DATA_DIR") or "").strip() or None,
+            host_recordings_dir=(e.get("HOST_RECORDINGS_DIR") or "").strip() or None,
+            portal_container_name=(e.get("PORTAL_CONTAINER_NAME") or "").strip() or None,
+            hostname=(e.get("HOSTNAME") or "").strip() or None,
+            fleet_network=(e.get("FLEET_NETWORK") or "viofosync-fleet").strip(),
+            viofo_image=(e.get("VIOFO_IMAGE") or "robxyz/viofosync:latest").strip(),
+            port_range_start=_int(e.get("PORT_RANGE_START"), 8101),
+            port_range_end=_int(e.get("PORT_RANGE_END"), 8999),
+            patch_nvenc_probe=_bool(e.get("PATCH_NVENC_PROBE"), True),
+            tz=(e.get("TZ") or "America/New_York").strip(),
+            puid=_int(e.get("PUID"), 1000),
+            pgid=_int(e.get("PGID"), 1000),
+            probe_timeout=float(e.get("PROBE_TIMEOUT", "3") or 3),
+            storage_cache_ttl=float(e.get("STORAGE_CACHE_TTL", "120") or 120),
+        )
