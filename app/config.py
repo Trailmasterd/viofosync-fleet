@@ -36,6 +36,11 @@ class Settings:
     pgid: int = 1000
     probe_timeout: float = 3.0
     storage_cache_ttl: float = 120.0
+    image_check_interval: float = 10800.0
+    image_check_enabled: bool = True
+    registry_timeout: float = 10.0
+    expose_truck_ports: bool = False
+    session_max_age: int = 14 * 86400
     extra: dict = field(default_factory=dict)
 
     @property
@@ -45,6 +50,14 @@ class Settings:
     @property
     def patches_dir(self) -> str:
         return os.path.join(self.data_dir, "patches")
+
+    @property
+    def users_file(self) -> str:
+        return os.path.join(self.data_dir, "users.json")
+
+    @property
+    def session_secret_file(self) -> str:
+        return os.path.join(self.data_dir, ".session_secret")
 
     @classmethod
     def from_env(cls, env: dict | None = None) -> "Settings":
@@ -66,4 +79,9 @@ class Settings:
             pgid=_int(e.get("PGID"), 1000),
             probe_timeout=float(e.get("PROBE_TIMEOUT", "3") or 3),
             storage_cache_ttl=float(e.get("STORAGE_CACHE_TTL", "120") or 120),
+            image_check_interval=float(e.get("IMAGE_CHECK_INTERVAL_SECONDS", "10800") or 10800),
+            image_check_enabled=_bool(e.get("IMAGE_CHECK_ENABLED"), True),
+            registry_timeout=float(e.get("REGISTRY_TIMEOUT", "10") or 10),
+            expose_truck_ports=_bool(e.get("EXPOSE_TRUCK_PORTS"), False),
+            session_max_age=_int(e.get("SESSION_MAX_AGE"), 14 * 86400),
         )

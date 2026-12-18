@@ -20,6 +20,7 @@ class FakeImage:
     def __init__(self, ref, iid):
         self.tags = [ref]
         self.id = iid
+        self.attrs = {"RepoDigests": []}
 
 
 class FakeImages:

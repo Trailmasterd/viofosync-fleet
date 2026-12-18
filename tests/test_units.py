@@ -37,6 +37,7 @@ def test_validate_slug_bad(slug):
 
 # ---- ports -------------------------------------------------------------
 def test_port_auto_assignment_increments(service):
+    service.s.expose_truck_ports = True
     a = service.create_truck("Truck 1")
     b = service.create_truck("Truck 2")
     c = service.create_truck("Truck 3", port=8105)
@@ -46,6 +47,7 @@ def test_port_auto_assignment_increments(service):
 
 
 def test_port_conflict_with_other_truck(service):
+    service.s.expose_truck_ports = True
     service.create_truck("Truck 1")
     with pytest.raises(FleetError) as e:
         service.create_truck("Truck 2", port=8101)
@@ -53,6 +55,7 @@ def test_port_conflict_with_other_truck(service):
 
 
 def test_port_conflict_with_foreign_container(service, fake_client):
+    service.s.expose_truck_ports = True
     fake_client.add_foreign_container("other", 8101)
     assert service.next_port() == 8102
     with pytest.raises(FleetError):
@@ -60,11 +63,13 @@ def test_port_conflict_with_foreign_container(service, fake_client):
 
 
 def test_port_8090_reserved(service):
+    service.s.expose_truck_ports = True
     with pytest.raises(FleetError):
         service.create_truck("Truck 1", port=8090)
 
 
 def test_port_range_start_env(settings, fake_client):
+    settings.expose_truck_ports = True
     from app.fleet import FleetService
 
     settings.port_range_start = 8200

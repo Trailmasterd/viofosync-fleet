@@ -13,6 +13,7 @@ def test_index_served(client):
 
 
 def test_create_truck_container_kwargs(client, fake_client, settings):
+    settings.expose_truck_ports = True
     r = client.post("/api/trucks", json={"name": "Truck 12", "driver": "Bob"})
     assert r.status_code == 201, r.text
     t = r.json()
@@ -53,7 +54,8 @@ def test_create_truck_container_kwargs(client, fake_client, settings):
     assert os.path.isfile(settings.fleet_file)
 
 
-def test_gpu_disabled_has_no_device_request_or_patch(client, fake_client):
+def test_gpu_disabled_has_no_device_request_or_patch(client, fake_client, settings):
+    settings.expose_truck_ports = True
     r = client.post("/api/trucks", json={"name": "Truck 3", "slug": "t3", "gpu": False, "port": 8120})
     assert r.status_code == 201, r.text
     kw = created_kwargs(fake_client, "viofosync-t3")
@@ -81,7 +83,8 @@ def test_list_and_get(client):
     assert client.get("/api/trucks/nope").status_code == 404
 
 
-def test_duplicate_and_invalid(client):
+def test_duplicate_and_invalid(client, settings):
+    settings.expose_truck_ports = True
     assert client.post("/api/trucks", json={"name": "Truck 1"}).status_code == 201
     assert client.post("/api/trucks", json={"name": "Truck 1"}).status_code == 409
     assert client.post("/api/trucks", json={"name": "Other", "slug": "Bad Slug"}).status_code == 422
@@ -89,7 +92,8 @@ def test_duplicate_and_invalid(client):
     assert client.post("/api/trucks", json={"name": "Truck 5", "port": 8101}).status_code == 409
 
 
-def test_patch_edit(client, fake_client):
+def test_patch_edit(client, fake_client, settings):
+    settings.expose_truck_ports = True
     client.post("/api/trucks", json={"name": "Truck 1"})
     r = client.patch("/api/trucks/truck-1", json={"name": "Truck One", "notes": "spare", "driver": "Al"})
     assert r.status_code == 200

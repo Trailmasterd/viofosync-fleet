@@ -5,7 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TZ=America/New_York \
     DATA_DIR=/data \
     RECORDINGS_DIR=/recordings \
-    PATCH_NVENC_PROBE=true
+    PATCH_NVENC_PROBE=true \
+    EXPOSE_TRUCK_PORTS=false
 
 WORKDIR /app
 

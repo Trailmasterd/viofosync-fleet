@@ -20,8 +20,20 @@ button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--accent2)}
 .hidden{display:none!important}
 
+/* ---------- auth screen ---------- */
+.auth-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;
+  background:radial-gradient(circle at top,#162030 0%,var(--bg) 60%)}
+.auth-card{width:100%;max-width:400px;background:var(--card);border:1px solid var(--line);
+  border-radius:16px;padding:28px;box-shadow:var(--shadow)}
+.auth-brand{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.auth-brand .logo{width:36px;height:36px;border-radius:10px;background:var(--accent);display:grid;place-items:center;color:#0b0f14;font-weight:900;font-size:18px}
+.auth-brand h1{margin:0;font-size:20px}
+.auth-brand p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+.auth-card h2{margin:0 0 6px;font-size:17px}
+.auth-card .sub{margin:0 0 18px;color:var(--muted);font-size:13px}
+
 /* ---------- top bar ---------- */
-.topbar{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var(--bg2);
+.topbar{display:flex;align-items:center;gap:10px;padding:12px 20px;background:var(--bg2);
   border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:.2px}
 .brand .logo{width:30px;height:30px;border-radius:8px;background:var(--accent);display:grid;place-items:center;color:#0b0f14;font-weight:900}
@@ -29,18 +41,27 @@ a{color:var(--accent2)}
 .spacer{flex:1}
 .sysinfo{color:var(--muted);font-size:12px;display:flex;gap:12px;flex-wrap:wrap}
 .sysinfo b{color:var(--text);font-weight:600}
+.user-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;
+  background:var(--card);border:1px solid var(--line);font-size:12.5px}
+.role-tag{font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;padding:1px 6px;border-radius:999px;
+  background:#1f2b3a;color:var(--info);font-weight:700}
+.role-tag.admin{background:#2a2410;color:var(--accent2)}
 
 /* ---------- buttons ---------- */
 .btn{border:1px solid var(--line);background:var(--card2);color:var(--text);padding:7px 12px;border-radius:8px;
-  cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background .12s,border-color .12s;white-space:nowrap}
+  cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background .12s,border-color .12s;white-space:nowrap;text-decoration:none}
 .btn:hover{background:#223043;border-color:#33455c}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#0b0f14;font-weight:700}
 .btn.primary:hover{background:var(--accent2)}
 .btn.danger{color:#fecaca;border-color:#5b2323}
 .btn.danger:hover{background:#3a1717}
+.btn.update{border-color:var(--accent);color:var(--accent2);background:#2a2410;font-weight:600;box-shadow:0 0 0 1px rgba(245,158,11,.25)}
+.btn.update:hover{background:#3a3114;border-color:var(--accent2)}
+.btn.update::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 6px rgba(245,158,11,.8)}
 .btn.sm{padding:5px 9px;font-size:12.5px;border-radius:7px}
 .btn.ghost{background:transparent}
+.btn.block{width:100%;justify-content:center;padding:10px 14px}
 
 /* ---------- overview ---------- */
 main{padding:20px;max-width:1500px;margin:0 auto}
@@ -95,18 +116,25 @@ main{padding:20px;max-width:1500px;margin:0 auto}
 .modal footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
 label.f{display:block;margin-bottom:12px}
 label.f span.lbl{display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
-label.f input[type=text],label.f input[type=number],label.f textarea{width:100%;background:var(--bg2);border:1px solid var(--line);
-  border-radius:8px;padding:8px 10px;outline:none}
-label.f input:focus,label.f textarea:focus{border-color:var(--accent)}
+label.f input[type=text],label.f input[type=password],label.f input[type=number],label.f select,label.f textarea{
+  width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;outline:none}
+label.f input:focus,label.f select:focus,label.f textarea:focus{border-color:var(--accent)}
 label.f small{color:var(--muted);font-size:11.5px}
 .check{display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer}
 .switch{display:flex;align-items:center;justify-content:space-between;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:12px}
 pre.logs{background:#06090d;border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;height:60vh;overflow:auto;
   font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:#cbd5e1}
-.err{color:#fca5a5;font-size:13px;min-height:18px}
+.err{color:#fca5a5;font-size:13px;min-height:18px;margin-bottom:6px}
 .muted{color:var(--muted)}
 .x{background:none;border:0;color:var(--muted);font-size:20px;cursor:pointer;line-height:1}
 .x:hover{color:var(--text)}
+.user-table{width:100%;border-collapse:collapse;margin-bottom:14px}
+.user-table th,.user-table td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}
+.user-table th{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.4px}
+.user-table td.acts{text-align:right;white-space:nowrap}
+.user-form{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:8px}
+.user-form-row{display:grid;grid-template-columns:1fr 1fr 110px auto;gap:8px;align-items:end}
+@media (max-width:640px){.user-form-row{grid-template-columns:1fr}}
 
 /* ---------- toasts ---------- */
 #toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:80}
@@ -124,15 +152,44 @@ pre.logs{background:#06090d;border:1px solid var(--line);border-radius:8px;paddi
 </head>
 <body>
 
+<!-- ======================= AUTH SCREEN ======================= -->
+<div id="auth-screen" class="auth-wrap hidden">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="logo">V</div>
+      <div><h1>ViofoSync Fleet</h1><p>Dashcam Fleet Portal</p></div>
+    </div>
+    <h2 id="auth-title">Sign In</h2>
+    <p class="sub" id="auth-sub">Sign in with your Fleet Portal account.</p>
+    <form id="auth-form" autocomplete="on">
+      <label class="f"><span class="lbl">Username</span>
+        <input type="text" id="auth-user" autocomplete="username" required minlength="2" maxlength="40" placeholder="admin">
+      </label>
+      <label class="f"><span class="lbl">Password</span>
+        <input type="password" id="auth-pass" autocomplete="current-password" required minlength="1" maxlength="200">
+      </label>
+      <label class="f hidden" id="auth-confirm-wrap"><span class="lbl">Confirm Password</span>
+        <input type="password" id="auth-confirm" autocomplete="new-password" minlength="8" maxlength="200">
+      </label>
+      <div class="err" id="auth-err"></div>
+      <button type="submit" class="btn primary block" id="auth-submit">Sign In</button>
+    </form>
+  </div>
+</div>
+
 <!-- ======================= OVERVIEW ======================= -->
-<div id="overview">
+<div id="overview" class="hidden">
   <div class="topbar">
     <div class="brand"><div class="logo">V</div>ViofoSync Fleet <small id="ver"></small></div>
     <div class="spacer"></div>
     <div class="sysinfo" id="sysinfo"></div>
     <button class="btn" id="btn-refresh" title="Refresh now">&#8635; Refresh</button>
-    <button class="btn" id="btn-pull" title="Pull robxyz/viofosync:latest and refresh the NVENC patch">&#11015; Pull Latest viofosync</button>
-    <button class="btn primary" id="btn-add">+ Add Truck</button>
+    <button class="btn update hidden" id="btn-pull" title="A newer viofosync image is available">&#11015; Update viofosync</button>
+    <button class="btn primary hidden" id="btn-add">+ Add Truck</button>
+    <button class="btn hidden" id="btn-users">Users</button>
+    <span class="user-pill" id="user-pill"></span>
+    <button class="btn sm" id="btn-password" title="Change password">Password</button>
+    <button class="btn sm" id="btn-logout">Sign Out</button>
   </div>
   <main>
     <div id="banner" class="banner hidden"></div>
@@ -140,7 +197,7 @@ pre.logs{background:#06090d;border:1px solid var(--line);border-radius:8px;paddi
     <div class="grid" id="grid"></div>
     <div class="empty hidden" id="empty">
       <h2>No trucks yet</h2>
-      <p>Click <b>+ Add Truck</b> to create the first viofosync container. Each truck gets its own container, port and <code>/recordings/&lt;slug&gt;</code> folder.</p>
+      <p id="empty-msg">Click <b>+ Add Truck</b> to create the first viofosync container. Each truck gets its own container and <code>/recordings/&lt;slug&gt;</code> folder.</p>
     </div>
   </main>
 </div>
@@ -154,7 +211,7 @@ pre.logs{background:#06090d;border:1px solid var(--line);border-radius:8px;paddi
     <div class="spacer"></div>
     <button class="btn sm" id="btn-reload-frame" title="Reload truck view">&#8635;</button>
     <a class="btn sm" id="btn-newtab" target="_blank" rel="noopener">Open in New Tab &#8599;</a>
-    <button class="btn sm" id="btn-viewer-logs">Logs</button>
+    <button class="btn sm hidden" id="btn-viewer-logs">Logs</button>
   </div>
   <div id="frame-msg" class="frame-msg hidden"></div>
   <iframe id="frame" title="Truck viofosync" allow="fullscreen"></iframe>
@@ -165,13 +222,23 @@ pre.logs{background:#06090d;border:1px solid var(--line);border-radius:8px;paddi
 
 <script>
 "use strict";
-const state = { trucks: [], system: null, view: null, timer: null, slugTouched: false };
+const state = {
+  user: null,
+  setupRequired: false,
+  trucks: [],
+  system: null,
+  view: null,
+  timer: null,
+  sysTimer: null,
+  slugTouched: false,
+};
 
 const $ = (s, el=document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const isAdmin = () => !!(state.user && state.user.role === "admin");
 
 async function api(path, opts={}) {
-  const o = { headers: {}, ...opts };
+  const o = { headers: {}, credentials: "same-origin", ...opts };
   if (o.body && typeof o.body !== "string") { o.body = JSON.stringify(o.body); o.headers["Content-Type"] = "application/json"; }
   let r;
   try { r = await fetch(path, o); } catch (e) { throw new Error("Portal unreachable: " + e.message); }
@@ -179,6 +246,10 @@ async function api(path, opts={}) {
   const ct = r.headers.get("content-type") || "";
   if (ct.includes("application/json")) { try { data = await r.json(); } catch(e) {} }
   else { data = await r.text(); }
+  if (r.status === 401 && !path.startsWith("/api/auth/")) {
+    handleUnauthorized();
+    throw new Error("Session expired. Please sign in again.");
+  }
   if (!r.ok) {
     let msg = (data && data.detail) ? data.detail : (r.status + " " + r.statusText);
     if (Array.isArray(msg)) msg = msg.map(m => m.msg || JSON.stringify(m)).join("; ");
@@ -203,7 +274,7 @@ function fmtBytes(n) {
   return (v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)) + " " + u[i];
 }
 
-function truckUrl(t) { return "http://" + window.location.hostname + ":" + t.port + "/"; }
+function truckUrl(t) { return t.proxy_url || ("/t/" + encodeURIComponent(t.slug) + "/"); }
 
 function liveLabel(t) {
   const l = t.live || {};
@@ -216,6 +287,103 @@ function liveLabel(t) {
     case "error": return { cls: "error", text: "HTTP " + l.http_status };
     default: return { cls: "starting", text: "checking…" };
   }
+}
+
+/* ---------------- auth flow ---------------- */
+function stopPolling() {
+  if (state.timer) { clearInterval(state.timer); state.timer = null; }
+  if (state.sysTimer) { clearInterval(state.sysTimer); state.sysTimer = null; }
+}
+
+function startPolling() {
+  stopPolling();
+  state.timer = setInterval(tick, 5000);
+  state.sysTimer = setInterval(() => { if (!document.hidden && state.user) loadSystem(); }, 30000);
+}
+
+function handleUnauthorized() {
+  stopPolling();
+  state.user = null;
+  state.view = null;
+  $("#frame").src = "about:blank";
+  $("#modal-root").innerHTML = "";
+  showAuthScreen(false);
+}
+
+function showAuthScreen(setupMode) {
+  state.setupRequired = !!setupMode;
+  $("#overview").classList.add("hidden");
+  $("#viewer").classList.add("hidden");
+  $("#auth-screen").classList.remove("hidden");
+  $("#auth-err").textContent = "";
+  $("#auth-pass").value = "";
+  $("#auth-confirm").value = "";
+  if (setupMode) {
+    $("#auth-title").textContent = "Create Admin Account";
+    $("#auth-sub").textContent = "First-time setup: create the administrator account for this Fleet Portal.";
+    $("#auth-submit").textContent = "Create Admin Account";
+    $("#auth-pass").autocomplete = "new-password";
+    $("#auth-pass").minLength = 8;
+    $("#auth-confirm-wrap").classList.remove("hidden");
+    $("#auth-confirm").required = true;
+  } else {
+    $("#auth-title").textContent = "Sign In";
+    $("#auth-sub").textContent = "Sign in with your Fleet Portal account.";
+    $("#auth-submit").textContent = "Sign In";
+    $("#auth-pass").autocomplete = "current-password";
+    $("#auth-pass").minLength = 1;
+    $("#auth-confirm-wrap").classList.add("hidden");
+    $("#auth-confirm").required = false;
+  }
+  setTimeout(() => $("#auth-user").focus(), 30);
+}
+
+$("#auth-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const username = $("#auth-user").value.trim();
+  const password = $("#auth-pass").value;
+  const errEl = $("#auth-err");
+  errEl.textContent = "";
+  if (state.setupRequired) {
+    if (password.length < 8) { errEl.textContent = "Password must be at least 8 characters."; return; }
+    if (password !== $("#auth-confirm").value) { errEl.textContent = "Passwords do not match."; return; }
+  }
+  const btn = $("#auth-submit");
+  btn.disabled = true;
+  try {
+    const endpoint = state.setupRequired ? "/api/auth/setup" : "/api/auth/login";
+    const res = await api(endpoint, { method: "POST", body: { username, password } });
+    state.user = res.user;
+    state.setupRequired = false;
+    await enterPortal();
+  } catch (err) {
+    errEl.textContent = err.message;
+  }
+  btn.disabled = false;
+});
+
+async function enterPortal() {
+  $("#auth-screen").classList.add("hidden");
+  $("#overview").classList.remove("hidden");
+  applyRoleUI();
+  await Promise.all([loadSystem(), loadTrucks()]);
+  applyRoute();
+  startPolling();
+}
+
+function applyRoleUI() {
+  const admin = isAdmin();
+  $("#btn-add").classList.toggle("hidden", !admin);
+  $("#btn-users").classList.toggle("hidden", !admin);
+  $("#btn-viewer-logs").classList.toggle("hidden", !admin);
+  if (!admin) $("#btn-pull").classList.add("hidden");
+  const u = state.user;
+  $("#user-pill").innerHTML = u
+    ? esc(u.username) + ' <span class="role-tag ' + (admin ? "admin" : "") + '">' + esc(u.role) + "</span>"
+    : "";
+  $("#empty-msg").innerHTML = admin
+    ? 'Click <b>+ Add Truck</b> to create the first viofosync container. Each truck gets its own container and <code>/recordings/&lt;slug&gt;</code> folder.'
+    : 'No trucks have been added yet. Ask an administrator to add trucks.';
 }
 
 /* ---------------- data loading ---------------- */
@@ -235,7 +403,25 @@ async function loadSystem() {
     if (hp.errors && hp.errors.length) problems.push(...hp.errors);
     banner.classList.toggle("hidden", problems.length === 0);
     banner.innerHTML = problems.map(esc).join("<br>");
+    renderUpdateButton(s.image_update);
   } catch (e) { /* ignore */ }
+}
+
+function renderUpdateButton(u) {
+  const btn = $("#btn-pull");
+  if (!isAdmin()) { btn.classList.add("hidden"); return; }
+  u = u || {};
+  if (!u.update_available) { btn.classList.add("hidden"); return; }
+  const n = (u.outdated_trucks || []).length;
+  let label;
+  if (u.remote_update_available) label = "Update viofosync";
+  else label = "Update " + n + " Truck" + (n === 1 ? "" : "s");
+  btn.dataset.mode = u.remote_update_available ? "pull" : "trucks";
+  if (!btn.disabled) btn.innerHTML = "&#11015; " + esc(label);
+  btn.title = u.remote_update_available
+    ? "A newer " + ((state.system && state.system.viofo_image) || "viofosync") + " image is available"
+    : n + " truck(s) are running an older viofosync image";
+  btn.classList.remove("hidden");
 }
 
 async function loadTrucks(showErr=true) {
@@ -244,7 +430,7 @@ async function loadTrucks(showErr=true) {
     state.trucks = d.trucks || [];
     renderOverview();
     renderSwitch();
-  } catch (e) { if (showErr) toast(e.message, "bad"); }
+  } catch (e) { if (showErr && state.user) toast(e.message, "bad"); }
 }
 
 /* ---------------- overview rendering ---------------- */
@@ -271,25 +457,32 @@ function cardHtml(t) {
     (st.calculating ? ' <span class="spin" title="recalculating"></span>' : "");
   const meta = [t.driver ? "Driver: " + t.driver : "", t.notes || ""].filter(Boolean).join(" · ");
   const running = t.state === "running" || t.state === "restarting";
+  const admin = isAdmin();
+  const accessVal = t.port
+    ? '<a href="' + esc(truckUrl(t)) + '" target="_blank" rel="noopener">Proxied</a> <span class="muted">· :' + esc(t.port) + '</span>'
+    : '<a href="' + esc(truckUrl(t)) + '" target="_blank" rel="noopener">Private (proxied)</a>';
+  const adminButtons = admin
+    ? (running ? '<button class="btn sm" data-act="stop">Stop</button>' : '<button class="btn sm" data-act="start">' + (t.state === "missing" ? "Recreate" : "Start") + '</button>') +
+      '<button class="btn sm" data-act="restart"' + (t.state === "missing" ? " disabled" : "") + '>Restart</button>' +
+      '<button class="btn sm" data-act="logs">Logs</button>' +
+      '<button class="btn sm" data-act="edit">Edit</button>' +
+      '<button class="btn sm danger" data-act="delete">Delete</button>'
+    : "";
   return '<div class="card" data-slug="' + esc(t.slug) + '">' +
     '<div class="card-head"><div style="min-width:0">' +
-      '<h3 data-act="open">' + esc(t.name) + (t.update_available ? '<span class="tag" title="A newer viofosync image is available; recreate to apply">update</span>' : '') + '</h3>' +
+      '<h3 data-act="open">' + esc(t.name) + (t.update_available && admin ? '<span class="tag" title="A newer viofosync image is available; recreate to apply">update</span>' : '') + '</h3>' +
       '<div class="slug">' + esc(t.slug) + ' · ' + esc(t.container_name) + '</div>' +
       (meta ? '<div class="meta" title="' + esc(meta) + '">' + esc(meta) + '</div>' : '') +
     '</div><span class="badge" title="' + esc((t.container && t.container.docker_status) || "") + '"><span class="dot ' + esc(t.state) + '"></span>' + esc(t.state) + '</span></div>' +
     '<div class="kv">' +
       '<div><div class="k">Live status</div><div class="v"><span class="dot ' + esc(live.cls) + '"></span> ' + esc(live.text) + '</div></div>' +
-      '<div><div class="k">LAN port</div><div class="v"><a href="' + esc(truckUrl(t)) + '" target="_blank" rel="noopener">' + esc(t.port) + '</a></div></div>' +
+      '<div><div class="k">Access</div><div class="v">' + accessVal + '</div></div>' +
       '<div><div class="k">Storage</div><div class="v">' + storage + '</div></div>' +
       '<div><div class="k">GPU</div><div class="v">' + (t.gpu ? (t.nvenc_patch ? "GPU &middot; NVENC fix" : "GPU") : "CPU only") + (t.image_id ? ' <span class="muted">· ' + esc(t.image_id) + '</span>' : '') + '</div></div>' +
     '</div>' +
     '<div class="actions">' +
       '<button class="btn sm primary" data-act="open">Open</button>' +
-      (running ? '<button class="btn sm" data-act="stop">Stop</button>' : '<button class="btn sm" data-act="start">' + (t.state === "missing" ? "Recreate" : "Start") + '</button>') +
-      '<button class="btn sm" data-act="restart"' + (t.state === "missing" ? " disabled" : "") + '>Restart</button>' +
-      '<button class="btn sm" data-act="logs">Logs</button>' +
-      '<button class="btn sm" data-act="edit">Edit</button>' +
-      '<button class="btn sm danger" data-act="delete">Delete</button>' +
+      adminButtons +
     '</div></div>';
 }
 
@@ -302,6 +495,7 @@ $("#grid").addEventListener("click", async (ev) => {
   if (!t) return;
   const act = btn.dataset.act;
   if (act === "open") return openViewer(slug);
+  if (!isAdmin()) return;
   if (act === "logs") return showLogs(slug);
   if (act === "edit") return showTruckForm(t);
   if (act === "delete") return showDelete(t);
@@ -327,11 +521,13 @@ function renderSwitch() {
   sel.innerHTML = state.trucks.map(t => {
     const l = liveLabel(t);
     const mark = l.cls === "online" ? "🟢" : (["error","unreachable"].includes(l.cls) ? "🔴" : (t.state === "running" ? "🟡" : "⚪"));
-    return '<option value="' + esc(t.slug) + '"' + (t.slug === cur ? " selected" : "") + '>' + mark + " " + esc(t.name) + " · :" + esc(t.port) + '</option>';
+    const portSuffix = t.port ? " · :" + esc(t.port) : "";
+    return '<option value="' + esc(t.slug) + '"' + (t.slug === cur ? " selected" : "") + '>' + mark + " " + esc(t.name) + portSuffix + '</option>';
   }).join("");
 }
 
 function applyRoute() {
+  if (!state.user) return;
   const m = location.hash.match(/^#\/truck\/([^\/?#]+)/);
   const viewer = $("#viewer");
   if (!m) {
@@ -347,29 +543,31 @@ function applyRoute() {
   $("#overview").classList.add("hidden");
   viewer.classList.remove("hidden");
   if (!t) {
-    if (state.trucks.length === 0) { state.view = slug; return; } // wait for first load
+    if (state.trucks.length === 0) { state.view = slug; return; }
     toast("Truck '" + slug + "' not found", "bad");
     closeViewer();
     return;
   }
-  const changed = state.view !== slug || !$("#frame").src.startsWith(truckUrl(t));
+  const url = truckUrl(t);
+  const currentSrc = $("#frame").getAttribute("src") || "";
+  const changed = state.view !== slug || currentSrc !== url;
   state.view = slug;
   renderSwitch();
   $("#viewer-title").textContent = t.name;
-  $("#btn-newtab").href = truckUrl(t);
+  $("#btn-newtab").href = url;
   document.title = t.name + " — ViofoSync Fleet";
   const msg = $("#frame-msg");
   if (t.state !== "running") {
     msg.classList.remove("hidden");
-    msg.textContent = t.name + " container is " + t.state + ". Start it from the Fleet Overview.";
+    msg.textContent = t.name + " container is " + t.state + ".";
   } else { msg.classList.add("hidden"); }
-  if (changed) $("#frame").src = truckUrl(t);
+  if (changed) $("#frame").src = url;
 }
 
 $("#btn-back").onclick = closeViewer;
 $("#truck-switch").onchange = (e) => openViewer(e.target.value);
 $("#btn-reload-frame").onclick = () => { const f = $("#frame"); f.src = f.src; };
-$("#btn-viewer-logs").onclick = () => { if (state.view) showLogs(state.view); };
+$("#btn-viewer-logs").onclick = () => { if (state.view && isAdmin()) showLogs(state.view); };
 window.addEventListener("hashchange", applyRoute);
 
 /* ---------------- modals ---------------- */
@@ -397,6 +595,7 @@ function slugify(name) {
 function showTruckForm(existing) {
   const edit = !!existing;
   const t = existing || { name: "", slug: "", driver: "", notes: "", gpu: true, port: "" };
+  const showPort = !!(state.system && state.system.expose_truck_ports);
   state.slugTouched = edit;
   modal({
     title: edit ? "Edit " + t.name : "Add Truck",
@@ -407,7 +606,7 @@ function showTruckForm(existing) {
       '<label class="f"><span class="lbl">Driver (optional)</span><input type="text" id="f-driver" maxlength="120" value="' + esc(t.driver || "") + '"></label>' +
       '<label class="f"><span class="lbl">Notes (optional)</span><textarea id="f-notes" rows="2" maxlength="500">' + esc(t.notes || "") + '</textarea></label>' +
       '<div class="switch"><span>GPU acceleration (NVIDIA NVENC exports)</span><input type="checkbox" id="f-gpu" ' + (t.gpu !== false ? "checked" : "") + '></div>' +
-      '<label class="f"><span class="lbl">LAN port ' + (edit ? "" : "(blank = auto-assign)") + '</span><input type="number" id="f-port" min="1" max="65535" value="' + esc(t.port || "") + '" placeholder="auto"></label>' +
+      (showPort ? '<label class="f"><span class="lbl">LAN port ' + (edit ? "" : "(blank = auto-assign)") + '</span><input type="number" id="f-port" min="1" max="65535" value="' + esc(t.port || "") + '" placeholder="auto"></label>' : '') +
       (edit ? '<label class="check"><input type="checkbox" id="f-recreate"> Recreate container now (applies latest viofosync image / NVENC patch)</label>' : '') +
       '<div class="err" id="f-err"></div>',
     footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" id="f-save">' + (edit ? "Save" : "Create Truck") + '</button>',
@@ -417,7 +616,7 @@ function showTruckForm(existing) {
       if (!edit) {
         name.addEventListener("input", () => { if (!state.slugTouched) slug.value = slugify(name.value); });
         slug.addEventListener("input", () => { state.slugTouched = slug.value.trim() !== ""; });
-        api("/api/ports/next").then(r => { $("#f-port", m).placeholder = "auto (" + r.port + ")"; }).catch(() => {});
+        if (showPort) api("/api/ports/next").then(r => { $("#f-port", m).placeholder = "auto (" + r.port + ")"; }).catch(() => {});
       }
       const save = $("#f-save", m);
       save.onclick = async () => {
@@ -427,8 +626,10 @@ function showTruckForm(existing) {
           notes: $("#f-notes", m).value.trim(),
           gpu: $("#f-gpu", m).checked,
         };
-        const portVal = $("#f-port", m).value.trim();
-        if (portVal) payload.port = parseInt(portVal, 10);
+        if (showPort) {
+          const portVal = $("#f-port", m).value.trim();
+          if (portVal) payload.port = parseInt(portVal, 10);
+        }
         if (!payload.name) { $("#f-err", m).textContent = "Truck name is required."; return; }
         save.disabled = true; save.innerHTML = '<span class="spin"></span> ' + (edit ? "Saving…" : "Creating…");
         try {
@@ -439,7 +640,7 @@ function showTruckForm(existing) {
           } else {
             payload.slug = slug.value.trim() || slugify(payload.name);
             const r = await api("/api/trucks", { method: "POST", body: payload });
-            toast(r.name + " created on port " + r.port, "ok");
+            toast(r.name + " created" + (r.port ? " on port " + r.port : ""), "ok");
           }
           close();
           await loadTrucks();
@@ -483,7 +684,7 @@ function showDelete(t) {
 async function showLogs(slug) {
   const t = state.trucks.find(x => x.slug === slug);
   let timer = null;
-  const close = modal({
+  modal({
     title: "Logs — " + (t ? t.name : slug),
     wide: true,
     body: '<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
@@ -512,16 +713,135 @@ async function showLogs(slug) {
   });
 }
 
+/* ---------------- user management & password ---------------- */
+function showPasswordModal() {
+  modal({
+    title: "Change Password",
+    body:
+      '<label class="f"><span class="lbl">Current password</span><input type="password" id="pw-cur" autocomplete="current-password"></label>' +
+      '<label class="f"><span class="lbl">New password (min 8 characters)</span><input type="password" id="pw-new" autocomplete="new-password"></label>' +
+      '<label class="f"><span class="lbl">Confirm new password</span><input type="password" id="pw-cfm" autocomplete="new-password"></label>' +
+      '<div class="err" id="pw-err"></div>',
+    footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" id="pw-save">Update Password</button>',
+    onMount: (m, close) => {
+      setTimeout(() => $("#pw-cur", m).focus(), 30);
+      $("#pw-save", m).onclick = async () => {
+        const cur = $("#pw-cur", m).value;
+        const nw = $("#pw-new", m).value;
+        const cfm = $("#pw-cfm", m).value;
+        if (nw.length < 8) { $("#pw-err", m).textContent = "New password must be at least 8 characters."; return; }
+        if (nw !== cfm) { $("#pw-err", m).textContent = "New passwords do not match."; return; }
+        try {
+          await api("/api/auth/password", { method: "POST", body: { current_password: cur, new_password: nw } });
+          toast("Password updated", "ok");
+          close();
+        } catch (e) { $("#pw-err", m).textContent = e.message; }
+      };
+    }
+  });
+}
+
+async function showUsersModal() {
+  modal({
+    title: "Manage Users",
+    wide: true,
+    body:
+      '<div id="u-list">Loading…</div>' +
+      '<div class="user-form">' +
+        '<div style="font-weight:600;margin-bottom:8px">Add User</div>' +
+        '<div class="user-form-row">' +
+          '<label class="f" style="margin:0"><span class="lbl">Username</span><input type="text" id="u-name" placeholder="dispatcher"></label>' +
+          '<label class="f" style="margin:0"><span class="lbl">Password (min 8 chars)</span><input type="password" id="u-pass" placeholder="••••••••"></label>' +
+          '<label class="f" style="margin:0"><span class="lbl">Role</span><select id="u-role"><option value="viewer">viewer</option><option value="admin">admin</option></select></label>' +
+          '<button class="btn primary" id="u-add">Add</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="err" id="u-err" style="margin-top:8px"></div>',
+    footer: '<button class="btn" data-close>Close</button>',
+    onMount: async (m) => {
+      const err = $("#u-err", m);
+      const load = async () => {
+        try {
+          const r = await api("/api/users");
+          const users = r.users || [];
+          $("#u-list", m).innerHTML = '<table class="user-table"><thead><tr><th>Username</th><th>Role</th><th>Created</th><th style="text-align:right">Actions</th></tr></thead><tbody>' +
+            users.map(u => {
+              const isSelf = state.user && u.username.toLowerCase() === state.user.username.toLowerCase();
+              const nextRole = u.role === "admin" ? "viewer" : "admin";
+              return '<tr data-user="' + esc(u.username) + '">' +
+                '<td><b>' + esc(u.username) + '</b>' + (isSelf ? ' <span class="muted">(you)</span>' : '') + '</td>' +
+                '<td><span class="role-tag ' + (u.role === "admin" ? "admin" : "") + '">' + esc(u.role) + '</span></td>' +
+                '<td class="muted">' + esc((u.created_at || "").slice(0, 10)) + '</td>' +
+                '<td class="acts">' +
+                  '<button class="btn sm" data-uact="role" data-next="' + nextRole + '">Make ' + nextRole + '</button> ' +
+                  '<button class="btn sm" data-uact="reset">Reset PW</button> ' +
+                  '<button class="btn sm danger" data-uact="del">Delete</button>' +
+                '</td></tr>';
+            }).join("") + '</tbody></table>';
+          err.textContent = "";
+        } catch (e) { err.textContent = e.message; }
+      };
+
+      $("#u-list", m).addEventListener("click", async (ev) => {
+        const b = ev.target.closest("[data-uact]");
+        if (!b) return;
+        const uname = b.closest("tr").dataset.user;
+        const act = b.dataset.uact;
+        err.textContent = "";
+        try {
+          if (act === "role") {
+            await api("/api/users/" + encodeURIComponent(uname), { method: "PATCH", body: { role: b.dataset.next } });
+            toast("Updated role for " + uname, "ok");
+            await load();
+          } else if (act === "reset") {
+            const pw = prompt("Enter a new password for " + uname + " (min 8 characters):");
+            if (!pw) return;
+            await api("/api/users/" + encodeURIComponent(uname), { method: "PATCH", body: { password: pw } });
+            toast("Password reset for " + uname, "ok");
+          } else if (act === "del") {
+            if (!confirm("Delete user " + uname + "?")) return;
+            await api("/api/users/" + encodeURIComponent(uname), { method: "DELETE" });
+            toast("Deleted user " + uname, "ok");
+            await load();
+          }
+        } catch (e) { err.textContent = e.message; }
+      });
+
+      $("#u-add", m).onclick = async () => {
+        const username = $("#u-name", m).value.trim();
+        const password = $("#u-pass", m).value;
+        const role = $("#u-role", m).value;
+        err.textContent = "";
+        try {
+          await api("/api/users", { method: "POST", body: { username, password, role } });
+          $("#u-name", m).value = ""; $("#u-pass", m).value = "";
+          toast("Created user " + username, "ok");
+          await load();
+        } catch (e) { err.textContent = e.message; }
+      };
+
+      await load();
+    }
+  });
+}
+
 /* ---------------- pull latest ---------------- */
 async function pullLatest() {
   const btn = $("#btn-pull");
-  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Pulling…';
+  const trucksOnly = btn.dataset.mode === "trucks";
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> ' + (trucksOnly ? "Checking…" : "Pulling…");
   try {
-    const r = await api("/api/image/pull", { method: "POST" });
+    const r = trucksOnly
+      ? { image: (state.system && state.system.viofo_image) || "robxyz/viofosync:latest", updated: false,
+          current_id: (state.system && state.system.viofo_image_id) || "",
+          patch: state.system && state.system.patch,
+          outdated_trucks: ((state.system && state.system.image_update) || {}).outdated_trucks || [] }
+      : await api("/api/image/pull", { method: "POST" });
+    await loadSystem();
     const outdated = r.outdated_trucks || [];
     const patch = r.patch ? (r.patch.status + (r.patch.detail ? " — " + r.patch.detail : "")) : "disabled";
     modal({
-      title: "viofosync image",
+      title: trucksOnly ? "Update trucks" : "viofosync image",
       body:
         '<div class="kv" style="margin-bottom:12px">' +
         '<div><div class="k">Image</div><div class="v">' + esc(r.image) + '</div></div>' +
@@ -549,26 +869,44 @@ async function pullLatest() {
       }
     });
   } catch (e) { toast(e.message, "bad"); }
-  btn.disabled = false; btn.innerHTML = "&#11015; Pull Latest viofosync";
+  btn.disabled = false;
+  renderUpdateButton(state.system && state.system.image_update);
 }
 
 /* ---------------- wiring ---------------- */
-$("#btn-add").onclick = () => showTruckForm(null);
-$("#btn-pull").onclick = pullLatest;
+$("#btn-add").onclick = () => { if (isAdmin()) showTruckForm(null); };
+$("#btn-pull").onclick = () => { if (isAdmin()) pullLatest(); };
+$("#btn-users").onclick = () => { if (isAdmin()) showUsersModal(); };
+$("#btn-password").onclick = showPasswordModal;
+$("#btn-logout").onclick = async () => {
+  try { await api("/api/auth/logout", { method: "POST" }); } catch (e) {}
+  handleUnauthorized();
+};
 $("#btn-refresh").onclick = async () => { await Promise.all([loadTrucks(), loadSystem()]); };
 
 async function tick() {
-  if (!document.hidden) {
+  if (!document.hidden && state.user) {
     await loadTrucks(false);
     if (state.view) applyRoute();
   }
 }
 
 (async function init() {
-  await Promise.all([loadSystem(), loadTrucks()]);
-  applyRoute();
-  state.timer = setInterval(tick, 5000);
-  setInterval(() => { if (!document.hidden) loadSystem(); }, 30000);
+  try {
+    const st = await api("/api/auth/status");
+    if (st.setup_required) {
+      showAuthScreen(true);
+      return;
+    }
+    if (!st.authenticated || !st.user) {
+      showAuthScreen(false);
+      return;
+    }
+    state.user = st.user;
+    await enterPortal();
+  } catch (e) {
+    toast(e.message, "bad");
+  }
 })();
 </script>
 </body>

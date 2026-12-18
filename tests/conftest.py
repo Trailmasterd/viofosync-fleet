@@ -31,6 +31,7 @@ def settings(tmp_path):
         recordings_dir=str(rec),
         portal_container_name="viofosync-fleet",
         hostname="portal123456",
+        image_check_enabled=False,
     )
 
 
@@ -40,11 +41,26 @@ def service(settings, fake_client):
 
 
 @pytest.fixture
-def client(settings, fake_client):
-    from fastapi.testclient import TestClient
-
+def app_instance(settings, fake_client):
     from app.main import create_app
 
-    app = create_app(settings, DockerManager(fake_client))
-    with TestClient(app) as tc:
+    return create_app(settings, DockerManager(fake_client))
+
+
+@pytest.fixture
+def anon_client(app_instance):
+    from fastapi.testclient import TestClient
+
+    with TestClient(app_instance) as tc:
+        yield tc
+
+
+@pytest.fixture
+def client(app_instance):
+    """Authenticated admin TestClient."""
+    from fastapi.testclient import TestClient
+
+    with TestClient(app_instance) as tc:
+        r = tc.post("/api/auth/setup", json={"username": "admin", "password": "adminpassword123"})
+        assert r.status_code == 201, r.text
         yield tc

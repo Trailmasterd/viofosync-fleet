@@ -12,8 +12,10 @@ services:
     environment:
       TZ: America/New_York
       PATCH_NVENC_PROBE: "true"
+      EXPOSE_TRUCK_PORTS: "false"
       PORTAL_CONTAINER_NAME: viofosync-fleet
-      # PORT_RANGE_START: "8101"
+      # IMAGE_CHECK_INTERVAL_SECONDS: "10800"
+      # PORT_RANGE_START: "8101"   # only used when EXPOSE_TRUCK_PORTS=true
       # FLEET_NETWORK: viofosync-fleet
       # Only needed if the portal cannot detect its own bind-mount sources:
       # HOST_DATA_DIR: /opt/stacks/viofosync-fleet/data

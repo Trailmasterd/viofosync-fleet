@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import json
 import os
+import secrets
+import tempfile
 import shutil
 import socket
 import threading
@@ -26,9 +29,11 @@ from .docker_manager import (
     short_image_id,
 )
 from .nvenc import NvencPatcher
+from .registry import ImageUpdateChecker, digest_suffix
 from .slugs import SlugError, slugify, validate_slug
 from .storage import StorageCache
 from .store import FleetStore, utcnow_iso
+from .users import hash_password
 
 log = logging.getLogger("fleet")
 
@@ -50,8 +55,50 @@ def internal_url(slug: str) -> str:
     return f"http://{container_name(slug)}:8080"
 
 
+def write_default_truck_config(config_dir: str, name: str, slug: str, puid: int, pgid: int) -> bool:
+    """Pre-seed viofosync config.json so new trucks skip setup and login.
+
+    Uses exact RobXYZ/viofosync settings_schema keys:
+    - WEB_PASSWORD_DISABLED: True (disables per-truck password login)
+    - WEB_PASSWORD_HASH: non-empty bcrypt hash (viofosync's is_unconfigured is
+      'not WEB_PASSWORD_HASH', so a hash is required to bypass /setup)
+    - SESSION_SECRET: random 64-char hex secret
+    - INSTANCE_NAME: truck name (max 40 chars per settings_schema)
+    """
+    path = os.path.join(config_dir, "config.json")
+    if os.path.exists(path):
+        return False
+    instance_name = ((name or slug).strip() or slug)[:40]
+    payload = {
+        "INSTANCE_NAME": instance_name,
+        "SESSION_SECRET": secrets.token_hex(32),
+        "WEB_PASSWORD_DISABLED": True,
+        "WEB_PASSWORD_HASH": hash_password(secrets.token_hex(24)),
+    }
+    os.makedirs(config_dir, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".json", dir=config_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2, sort_keys=True)
+            f.write("\n")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        safe_chown(tmp, puid, pgid)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    safe_chown(path, puid, pgid)
+    return True
+
+
 class FleetService:
-    def __init__(self, settings: Settings, docker, store: FleetStore | None = None):
+    def __init__(self, settings: Settings, docker, store: FleetStore | None = None, update_checker=None):
         self.s = settings
         self.docker = docker
         self.store = store or FleetStore(settings.fleet_file)
@@ -64,6 +111,12 @@ class FleetService:
         self._network_name: str | None = None
         self._self_container = None
         self.last_pull: dict | None = None
+        self.updates = update_checker or ImageUpdateChecker(
+            settings.viofo_image,
+            ttl=settings.image_check_interval,
+            timeout=settings.registry_timeout,
+            enabled=settings.image_check_enabled,
+        )
 
     # ------------------------------------------------------------------
     # Discovery
@@ -193,9 +246,10 @@ class FleetService:
             LABEL_MANAGED: "true",
             LABEL_SLUG: slug,
             LABEL_NAME: truck.get("name") or slug,
-            LABEL_PORT: str(truck["port"]),
             LABEL_GPU: "true" if truck.get("gpu", True) else "false",
         }
+        if self.s.expose_truck_ports and truck.get("port"):
+            labels[LABEL_PORT] = str(truck["port"])
         volumes = {
             os.path.join(host["host_data_dir"], "trucks", slug, "config"): {"bind": "/config", "mode": "rw"},
             os.path.join(host["host_recordings_dir"], slug): {"bind": "/recordings", "mode": "rw"},
@@ -210,10 +264,11 @@ class FleetService:
             "environment": env,
             "labels": labels,
             "restart_policy": {"Name": "unless-stopped"},
-            "ports": {"8080/tcp": int(truck["port"])},
             "volumes": volumes,
             "network": self.network_name(),
         }
+        if self.s.expose_truck_ports and truck.get("port"):
+            kwargs["ports"] = {"8080/tcp": int(truck["port"])}
         if truck.get("gpu", True):
             import docker.types
 
@@ -232,11 +287,12 @@ class FleetService:
             return os.path.join(host["host_data_dir"], "patches", os.path.basename(res.path)), res.as_dict()
         return None, res.as_dict()
 
-    def prepare_dirs(self, slug: str) -> None:
+    def prepare_dirs(self, slug: str, name: str | None = None) -> None:
         cfg = os.path.join(self.s.data_dir, "trucks", slug, "config")
         os.makedirs(cfg, exist_ok=True)
         safe_chown(cfg, self.s.puid, self.s.pgid)
         safe_chown(os.path.dirname(cfg), self.s.puid, self.s.pgid)
+        write_default_truck_config(cfg, name or slug, slug, self.s.puid, self.s.pgid)
         rec = os.path.join(self.s.recordings_dir, slug)
         try:
             os.makedirs(rec, exist_ok=True)
@@ -248,7 +304,7 @@ class FleetService:
         host = self.host_paths()
         if not host["ok"]:
             raise FleetError(" ".join(host["errors"]), 500)
-        self.prepare_dirs(truck["slug"])
+        self.prepare_dirs(truck["slug"], truck.get("name"))
         self.ensure_network()
         try:
             self.docker.ensure_image(self.s.viofo_image)
@@ -297,7 +353,10 @@ class FleetService:
                 raise FleetError(
                     f"A container named '{container_name(slug)}' already exists. "
                     "Remove it or choose a different slug.", 409)
-            port = self.next_port() if port in (None, 0) else self.check_port(int(port))
+            if self.s.expose_truck_ports:
+                port = self.next_port() if port in (None, 0) else self.check_port(int(port))
+            else:
+                port = None
             truck = {
                 "slug": slug,
                 "name": name,
@@ -332,7 +391,7 @@ class FleetService:
             if fields.get("gpu") is not None and bool(fields["gpu"]) != bool(t.get("gpu", True)):
                 changes["gpu"] = bool(fields["gpu"])
                 recreate = True
-            if fields.get("port") not in (None, 0) and int(fields["port"]) != int(t["port"]):
+            if self.s.expose_truck_ports and fields.get("port") not in (None, 0) and int(fields["port"]) != (int(t["port"]) if t.get("port") else 0):
                 changes["port"] = self.check_port(int(fields["port"]), exclude_slug=slug)
                 recreate = True
             if "name" in changes and changes["name"] != t.get("name"):
@@ -357,6 +416,7 @@ class FleetService:
         with self._lock:
             t = self._get_or_404(slug)
             self._recreate_locked(t)
+            self.refresh_update_status(background=False)
             return self.store.get(slug) or t
 
     def delete_truck(self, slug: str, delete_recordings: bool = False, delete_config: bool = True) -> dict:
@@ -447,7 +507,7 @@ class FleetService:
                     port = hp[0] if hp else None
                 existing = self.store.get(slug)
                 if existing is None:
-                    if port is None:
+                    if port is None and self.s.expose_truck_ports:
                         port = self.next_port()
                     self.store.put({
                         "slug": slug,
@@ -499,7 +559,48 @@ class FleetService:
             "outdated_trucks": outdated,
             "at": utcnow_iso(),
         }
+        self.refresh_update_status(background=True)
+        self.last_pull["image_update"] = self.image_update_status(refresh_if_stale=False)
         return self.last_pull
+
+    def refresh_update_status(self, background: bool = True) -> None:
+        """Drop the cached registry result and re-check (after pull/recreate)."""
+        try:
+            self.updates.invalidate(background=background)
+        except Exception as exc:  # pragma: no cover
+            log.debug("update status refresh failed: %s", exc)
+
+    def local_repo_digests(self) -> tuple[bool, list[str]]:
+        try:
+            img = self.docker.get_image(self.s.viofo_image)
+        except Exception:
+            return False, []
+        if img is None:
+            return False, []
+        digests = (getattr(img, "attrs", None) or {}).get("RepoDigests") or []
+        return True, [digest_suffix(d) for d in digests if d]
+
+    def image_update_status(self, refresh_if_stale: bool = True) -> dict:
+        remote = self.updates.remote_state(refresh_if_stale=refresh_if_stale)
+        local_present, local_digests = self.local_repo_digests()
+        remote_digest = remote.get("remote_digest")
+        remote_available = bool(remote_digest) and (not local_present or remote_digest not in local_digests)
+        try:
+            outdated = self.outdated_trucks()
+        except Exception:
+            outdated = []
+        return {
+            "remote_update_available": remote_available,
+            "outdated_trucks": outdated,
+            "update_available": remote_available or len(outdated) > 0,
+            "remote_digest": remote_digest,
+            "local_digests": local_digests,
+            "local_image_present": local_present,
+            "checked_at": remote.get("checked_at"),
+            "checking": remote.get("checking", False),
+            "error": remote.get("error"),
+            "check_interval_seconds": self.s.image_check_interval,
+        }
 
     def outdated_trucks(self, image_id: str | None = None) -> list[str]:
         if image_id is None:
@@ -526,7 +627,8 @@ class FleetService:
                 done.append(slug)
             except FleetError as exc:
                 failed[slug] = exc.message
-        return {"recreated": done, "failed": failed}
+        self.refresh_update_status(background=False)
+        return {"recreated": done, "failed": failed, "image_update": self.image_update_status(refresh_if_stale=False)}
 
     # ------------------------------------------------------------------
     # Views
@@ -544,6 +646,7 @@ class FleetService:
             **t,
             "container_name": container_name(t["slug"]),
             "internal_url": internal_url(t["slug"]),
+            "proxy_url": f"/t/{t['slug']}/",
             "state": state,
             "container": info,
             "image_id": short_image_id(image_id) if image_id else None,
@@ -585,10 +688,12 @@ class FleetService:
             "patch_nvenc_probe": self.s.patch_nvenc_probe,
             "patch": self.patcher.last.as_dict() if self.patcher.last else None,
             "port_range_start": self.s.port_range_start,
+            "expose_truck_ports": self.s.expose_truck_ports,
             "tz": self.s.tz,
             "host_paths": host,
             "last_pull": self.last_pull,
             "truck_count": len(self.store.list()),
+            "image_update": self.image_update_status(),
         }
 
 
