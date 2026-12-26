@@ -24,7 +24,18 @@ single login at `http://192.168.8.41:8090`.
 ## Deploy in Dockge (CT 120)
 
 1. Open Dockge at `http://192.168.8.41:5001`, click **+ Compose**, and name the stack `viofosync-fleet`.
-2. Paste [`docker-compose.yml`](docker-compose.yml):
+2. On CT 120, create the stack data directory and record the Docker socket group id:
+
+   ```bash
+   mkdir -p /opt/stacks/viofosync-fleet/data
+   chown -R 1000:1000 /opt/stacks/viofosync-fleet/data
+   # recordings must also be readable and writable by UID 1000
+   chown -R 1000:1000 /mnt/dashcams
+   stat -c '%g' /var/run/docker.sock
+   ```
+
+   Put that socket GID in the stack `.env` as `DOCKER_GID=<gid>`. Compose defaults to `999` if it is unset.
+3. Paste [`docker-compose.yml`](docker-compose.yml):
 
    ```yaml
    services:
@@ -32,6 +43,9 @@ single login at `http://192.168.8.41:8090`.
        image: ghcr.io/trailmasterd/viofosync-fleet:latest
        container_name: viofosync-fleet
        restart: unless-stopped
+       user: "1000:1000"
+       group_add:
+         - "${DOCKER_GID:-999}"
        ports:
          - "8090:8090"
        volumes:
@@ -45,11 +59,25 @@ single login at `http://192.168.8.41:8090`.
          PORTAL_CONTAINER_NAME: viofosync-fleet
    ```
 
-3. Click **Deploy**, then open **`http://192.168.8.41:8090`** and create your initial **admin**
+4. Click **Deploy**, then open **`http://192.168.8.41:8090`** and create your initial **admin**
    account on the first-run setup screen.
 
 > If the GHCR package is private after the first publish, either make `viofosync-fleet` public
 > in GitHub Packages settings or run `docker login ghcr.io` on CT 120.
+
+### Permissions
+
+The portal image runs as UID/GID `1000` instead of root. Bind-mounted `./data` and `/mnt/dashcams`
+must be writable by that user. Docker socket access comes from `group_add` using the **host**
+socket GID (`DOCKER_GID`), because the socket is typically `root:docker` with mode `660`.
+
+If you are upgrading an existing stack that previously ran as root:
+
+```bash
+chown -R 1000:1000 /opt/stacks/viofosync-fleet/data
+# keep recordings owned by the same UID the trucks already use
+chown -R 1000:1000 /mnt/dashcams
+```
 
 ### Host paths
 

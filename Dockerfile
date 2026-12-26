@@ -15,7 +15,14 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
 
-RUN mkdir -p /data /recordings
+# UID/GID 1000 matches the default PUID/PGID used for truck folders.
+RUN groupadd --gid 1000 fleet \
+    && useradd --uid 1000 --gid fleet --home-dir /app --no-create-home --shell /usr/sbin/nologin fleet \
+    && mkdir -p /data /recordings \
+    && chown -R 1000:1000 /data /recordings
+
+USER 1000:1000
+
 VOLUME ["/data"]
 
 EXPOSE 8090
