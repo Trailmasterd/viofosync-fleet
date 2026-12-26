@@ -1,0 +1,129 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Mondays 08:00 UTC
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    name: Python dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit
+        run: python -m pip install --upgrade pip pip-audit
+
+      - name: Audit requirements.txt
+        id: audit_prod
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          pip-audit -r requirements.txt --desc --progress-spinner off | tee pip-audit-requirements.txt
+
+      - name: Audit requirements-dev.txt
+        id: audit_dev
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          pip-audit -r requirements-dev.txt --desc --progress-spinner off | tee pip-audit-requirements-dev.txt
+
+      - name: Write pip-audit job summary
+        if: always()
+        run: |
+          {
+            echo "## pip-audit"
+            echo
+            echo "### requirements.txt"
+            echo
+            echo '```'
+            if [ -f pip-audit-requirements.txt ]; then
+              cat pip-audit-requirements.txt
+            else
+              echo "No pip-audit output for requirements.txt."
+            fi
+            echo '```'
+            echo
+            echo "### requirements-dev.txt"
+            echo
+            echo '```'
+            if [ -f pip-audit-requirements-dev.txt ]; then
+              cat pip-audit-requirements-dev.txt
+            else
+              echo "No pip-audit output for requirements-dev.txt."
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail if vulnerabilities were found
+        if: steps.audit_prod.outcome != 'success' || steps.audit_dev.outcome != 'success'
+        run: |
+          echo "pip-audit reported vulnerabilities or failed to complete."
+          echo "requirements.txt: ${{ steps.audit_prod.outcome }}"
+          echo "requirements-dev.txt: ${{ steps.audit_dev.outcome }}"
+          exit 1
+
+  trivy:
+    name: Trivy filesystem scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Trivy filesystem scan
+        id: trivy
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          format: table
+          output: trivy-results.txt
+          exit-code: "1"
+          hide-progress: true
+
+      - name: Print Trivy results
+        if: always()
+        run: |
+          echo "===== Trivy filesystem scan (HIGH, CRITICAL) ====="
+          if [ -f trivy-results.txt ]; then
+            cat trivy-results.txt
+          else
+            echo "Trivy produced no results file."
+          fi
+          echo "===== End Trivy filesystem scan ====="
+          {
+            echo "## Trivy filesystem scan"
+            echo
+            echo "Scanners: \`vuln\`, \`secret\`, \`misconfig\`. Severity: \`HIGH\`, \`CRITICAL\`."
+            echo
+            echo '```'
+            if [ -f trivy-results.txt ]; then
+              cat trivy-results.txt
+            else
+              echo "Trivy produced no results file."
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail if Trivy found issues
+        if: steps.trivy.outcome != 'success'
+        run: |
+          echo "Trivy reported HIGH/CRITICAL findings or failed to complete."
+          exit 1
