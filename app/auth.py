@@ -115,7 +115,10 @@ class AuthManager:
             return None
         if not isinstance(payload, dict) or not payload.get("u"):
             return None
-        return self.users.get(payload["u"])
+        user = self.users.get(payload["u"])
+        if user is None or user.get("active") is False:
+            return None
+        return user
 
     def set_cookie(self, response: Response, username: str, role: str, secure: bool = False) -> None:
         token = self.sign(username, role)

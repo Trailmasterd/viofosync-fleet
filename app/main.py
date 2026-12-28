@@ -14,6 +14,7 @@ from .auth import AuthManager, client_ip, require_admin, require_user
 from .config import Settings
 from .docker_manager import DockerManager, DockerUnavailable
 from .fleet import FleetError, FleetService, probe_all
+from .provisioning import require_provisioning_key
 from .proxy import router as proxy_router
 from .users import UserError, UserStore
 
@@ -48,6 +49,14 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
+    role: str | None = None
+    password: str | None = Field(default=None, min_length=8, max_length=200)
+
+
+class ProvisioningUserUpsert(BaseModel):
+    username: str | None = Field(default=None, min_length=2, max_length=40)
+    email: str | None = Field(default=None, max_length=254)
+    name: str | None = Field(default=None, max_length=120)
     role: str | None = None
     password: str | None = Field(default=None, min_length=8, max_length=200)
 
@@ -219,6 +228,35 @@ def create_app(settings: Settings | None = None, docker=None) -> FastAPI:
     @app.delete("/api/users/{username}")
     def delete_user(username: str, _admin: dict = Depends(require_admin)):
         return users().delete(username)
+
+    # ---- OHW Employees provisioning (service key) ---------------------
+    @app.get("/api/provisioning/users")
+    def provisioning_list_users(_auth: None = Depends(require_provisioning_key)):
+        return {"users": users().list()}
+
+    @app.post("/api/provisioning/users")
+    def provisioning_upsert_user(
+        body: ProvisioningUserUpsert,
+        response: Response,
+        _auth: None = Depends(require_provisioning_key),
+    ):
+        user, created = users().upsert(
+            username=body.username,
+            email=body.email,
+            name=body.name,
+            role=body.role,
+            password=body.password,
+        )
+        response.status_code = 201 if created else 200
+        return user
+
+    @app.post("/api/provisioning/users/{user_id}/deactivate")
+    def provisioning_deactivate_user(
+        user_id: str,
+        _auth: None = Depends(require_provisioning_key),
+    ):
+        user = users().deactivate(user_id)
+        return {**user, "deactivated": True}
 
     # ---- Fleet API (Viewer read, Admin write) -------------------------
     @app.get("/api/system")
