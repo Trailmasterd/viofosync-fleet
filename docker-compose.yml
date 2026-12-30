@@ -19,6 +19,16 @@ services:
       EXPOSE_TRUCK_PORTS: "false"
       PORTAL_CONTAINER_NAME: viofosync-fleet
       # OHW_EMPLOYEES_API_KEY: "replace-with-a-long-random-secret"
+      # Optional OpenID Connect SSO (Authentik). Leave unset to keep local login only.
+      # OIDC_ISSUER: https://portal.example.com/application/o/dashcams/
+      # OIDC_CLIENT_ID: change-me
+      # OIDC_CLIENT_SECRET: change-me
+      # OIDC_REDIRECT_URI: https://dashcams.example.com/api/auth/oidc/callback
+      # OIDC_SCOPES: openid profile email groups
+      # OIDC_ADMIN_GROUPS: Admins
+      # OIDC_VIEWER_GROUPS: Office
+      # OIDC_PROVIDER_NAME: Authentik
+      # OIDC_ALLOW_LOCAL_LOGIN: "true"
       # IMAGE_CHECK_INTERVAL_SECONDS: "10800"
       # PORT_RANGE_START: "8101"   # only used when EXPOSE_TRUCK_PORTS=true
       # FLEET_NETWORK: viofosync-fleet

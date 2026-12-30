@@ -118,6 +118,8 @@ def verify_password(password: str, password_hash: str) -> bool:
 def public_user(record: dict) -> dict:
     active = is_active_record(record)
     username = record["username"]
+    has_local_password = bool(record.get("password_hash"))
+    provider = (record.get("auth_provider") or ("local" if has_local_password else "oidc")).strip().lower()
     return {
         "id": username,
         "username": username,
@@ -128,7 +130,27 @@ def public_user(record: dict) -> dict:
         "status": "active" if active else "disabled",
         "created_at": record.get("created_at"),
         "updated_at": record.get("updated_at"),
+        "auth_provider": provider,
+        "has_local_password": has_local_password,
     }
+
+
+def sanitize_oidc_username(raw: str) -> str:
+    """Turn an OIDC identity hint into a valid local username."""
+    text = (raw or "").strip()
+    if "@" in text:
+        text = text.split("@", 1)[0]
+    cleaned = re.sub(r"[^a-zA-Z0-9._-]+", "-", text).strip(".-_")
+    if not cleaned:
+        cleaned = "user"
+    if not cleaned[0].isalnum():
+        cleaned = "u" + cleaned
+    cleaned = cleaned[:40]
+    if len(cleaned) < 2:
+        cleaned = (cleaned + "user")[:2]
+    if not USERNAME_RE.match(cleaned):
+        cleaned = "user"
+    return cleaned
 
 
 class UserStore:
@@ -180,6 +202,10 @@ class UserStore:
         with self._lock:
             return len(self._users)
 
+    def has_local_users(self) -> bool:
+        with self._lock:
+            return any(bool(u.get("password_hash")) for u in self._users.values())
+
     def admin_count(self) -> int:
         """Count active admins so a disabled admin cannot be the last remaining admin."""
         with self._lock:
@@ -187,6 +213,14 @@ class UserStore:
                 1
                 for u in self._users.values()
                 if u.get("role") == "admin" and is_active_record(u)
+            )
+
+    def local_admin_count(self) -> int:
+        with self._lock:
+            return sum(
+                1
+                for u in self._users.values()
+                if u.get("role") == "admin" and bool(u.get("password_hash")) and is_active_record(u)
             )
 
     def list(self) -> list[dict]:
@@ -254,6 +288,8 @@ class UserStore:
             if u is None or not is_active_record(u):
                 return None
             pw_hash = u.get("password_hash") or ""
+        if not pw_hash:
+            return None
         if verify_password(password, pw_hash):
             return public_user(u)
         return None
@@ -286,6 +322,7 @@ class UserStore:
                 "name": name,
                 "email": email,
                 "active": True,
+                "auth_provider": "local",
                 "created_at": now,
                 "updated_at": now,
             }
@@ -300,8 +337,10 @@ class UserStore:
         pw_hash = hash_password(password)
         now = utcnow_iso()
         with self._lock:
-            if len(self._users) > 0:
+            if any(bool(u.get("password_hash")) for u in self._users.values()):
                 raise UserError("Initial setup has already been completed.", 403)
+            if key in self._users:
+                raise UserError(f"User '{display}' already exists.", 409)
             rec = {
                 "username": display,
                 "password_hash": pw_hash,
@@ -309,6 +348,7 @@ class UserStore:
                 "name": None,
                 "email": None,
                 "active": True,
+                "auth_provider": "local",
                 "created_at": now,
                 "updated_at": now,
             }
@@ -334,13 +374,16 @@ class UserStore:
             if u is None:
                 raise UserError(f"User '{username}' not found.", 404)
             if new_role is not None and u.get("role") == "admin" and new_role != "admin":
-                if is_active_record(u) and self.admin_count() <= 1:
-                    raise UserError("Cannot demote the last remaining admin.", 409)
+                self._guard_last_admin(u, action="demote")
                 u["role"] = new_role
             elif new_role is not None:
                 u["role"] = new_role
             if new_hash is not None:
+                if not u.get("password_hash") and (u.get("auth_provider") or "") == "oidc":
+                    raise UserError("Password changes are not available for SSO accounts.", 403)
                 u["password_hash"] = new_hash
+                if not u.get("auth_provider"):
+                    u["auth_provider"] = "local"
             if name is not None:
                 u["name"] = new_name
             if email is not None:
@@ -393,6 +436,7 @@ class UserStore:
                     "name": name,
                     "email": email,
                     "active": True,
+                    "auth_provider": "local",
                     "created_at": now,
                     "updated_at": now,
                 }
@@ -401,6 +445,7 @@ class UserStore:
                 return public_user(rec), True
 
             key = normalize_username(existing["username"])
+            oidc_only = not existing.get("password_hash") and (existing.get("auth_provider") or "") == "oidc"
             if display is not None and normalize_username(display) != key:
                 raise UserError("Username does not match the existing user for that email.", 409)
             if email is not None:
@@ -411,16 +456,15 @@ class UserStore:
             if name is not None:
                 existing["name"] = name
             if new_role is not None:
-                if (
-                    existing.get("role") == "admin"
-                    and new_role != "admin"
-                    and is_active_record(existing)
-                    and self.admin_count() <= 1
-                ):
-                    raise UserError("Cannot demote the last remaining admin.", 409)
+                if existing.get("role") == "admin" and new_role != "admin":
+                    self._guard_last_admin(existing, action="demote")
                 existing["role"] = new_role
             if password is not None:
+                if oidc_only:
+                    raise UserError("Password changes are not available for SSO accounts.", 403)
                 existing["password_hash"] = hash_password(password)
+                if not existing.get("auth_provider"):
+                    existing["auth_provider"] = "local"
             existing["active"] = True
             existing["updated_at"] = now
             self._save()
@@ -432,8 +476,8 @@ class UserStore:
             u = self._lookup_unlocked(ident)
             if u is None:
                 raise UserError(f"User '{ident}' not found.", 404)
-            if u.get("role") == "admin" and is_active_record(u) and self.admin_count() <= 1:
-                raise UserError("Cannot deactivate the last remaining admin.", 409)
+            if u.get("role") == "admin" and is_active_record(u):
+                self._guard_last_admin(u, action="deactivate")
             if is_active_record(u):
                 u["active"] = False
                 u["updated_at"] = utcnow_iso()
@@ -447,6 +491,8 @@ class UserStore:
             u = self._users.get(key)
             if u is None or not is_active_record(u):
                 raise UserError("User not found.", 404)
+            if not u.get("password_hash"):
+                raise UserError("Password changes are not available for SSO accounts.", 403)
             if not verify_password(current_password, u.get("password_hash") or ""):
                 raise UserError("Current password is incorrect.", 403)
             u["password_hash"] = hash_password(new_password)
@@ -460,8 +506,107 @@ class UserStore:
             u = self._users.get(key)
             if u is None:
                 raise UserError(f"User '{username}' not found.", 404)
-            if u.get("role") == "admin" and is_active_record(u) and self.admin_count() <= 1:
-                raise UserError("Cannot delete the last remaining admin.", 409)
+            if u.get("role") == "admin":
+                self._guard_last_admin(u, action="delete")
             del self._users[key]
             self._save()
             return {"username": u["username"], "deleted": True}
+
+    def _guard_last_admin(self, record: dict, action: str) -> None:
+        if action == "demote":
+            verb = "demote"
+        elif action == "deactivate":
+            verb = "deactivate"
+        else:
+            verb = "delete"
+        if not is_active_record(record):
+            return
+        if record.get("password_hash") and self.local_admin_count() <= 1:
+            raise UserError(f"Cannot {verb} the last remaining local admin.", 409)
+        if self.admin_count() <= 1:
+            raise UserError(f"Cannot {verb} the last remaining admin.", 409)
+
+    def find_by_oidc_sub(self, sub: str) -> dict | None:
+        needle = (sub or "").strip()
+        if not needle:
+            return None
+        with self._lock:
+            for u in self._users.values():
+                if (u.get("oidc_sub") or "") == needle:
+                    return dict(u)
+        return None
+
+    def find_by_email(self, email: str) -> dict | None:
+        needle = (email or "").strip().lower()
+        if not needle:
+            return None
+        with self._lock:
+            for u in self._users.values():
+                if (u.get("email") or "").strip().lower() == needle:
+                    return dict(u)
+        return None
+
+    def upsert_oidc_user(
+        self,
+        *,
+        sub: str,
+        username_hint: str,
+        email: str | None,
+        role: str,
+    ) -> dict:
+        """Create or update an OIDC-managed account.
+
+        Local password accounts are never linked or overwritten. Matching is
+        strictly by ``oidc_sub`` on accounts that have no local password.
+        """
+        sub = (sub or "").strip()
+        if not sub:
+            raise UserError("OIDC subject is missing.", 401)
+        role = validate_role(role)
+        email_norm = (email or "").strip() or None
+        now = utcnow_iso()
+        with self._lock:
+            existing = None
+            for u in self._users.values():
+                if (u.get("oidc_sub") or "") == sub and not u.get("password_hash"):
+                    existing = u
+                    break
+            if existing is not None:
+                if not is_active_record(existing):
+                    raise UserError("This account has been deactivated.", 403)
+                # Group mapping is authoritative: a viewer login must never keep admin.
+                existing["role"] = role
+                existing["oidc_sub"] = sub
+                existing["auth_provider"] = "oidc"
+                if email_norm:
+                    existing["email"] = email_norm
+                existing["updated_at"] = now
+                self._save()
+                return public_user(existing)
+
+            username = self._allocate_username(username_hint or email_norm or sub)
+            rec = {
+                "username": username,
+                "role": role,
+                "auth_provider": "oidc",
+                "oidc_sub": sub,
+                "email": email_norm,
+                "active": True,
+                "created_at": now,
+                "updated_at": now,
+            }
+            self._users[normalize_username(username)] = rec
+            self._save()
+            return public_user(rec)
+
+    def _allocate_username(self, hint: str) -> str:
+        base = sanitize_oidc_username(hint)
+        candidate = base
+        n = 2
+        while normalize_username(candidate) in self._users:
+            suffix = f"-{n}"
+            candidate = (base[: 40 - len(suffix)] + suffix) if len(base) + len(suffix) > 40 else base + suffix
+            n += 1
+            if n > 1000:
+                raise UserError("Could not allocate a unique username for the SSO account.", 500)
+        return candidate

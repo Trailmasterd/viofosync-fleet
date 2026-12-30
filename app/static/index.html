@@ -125,6 +125,9 @@ label.f small{color:var(--muted);font-size:11.5px}
 pre.logs{background:#06090d;border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;height:60vh;overflow:auto;
   font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:#cbd5e1}
 .err{color:#fca5a5;font-size:13px;min-height:18px;margin-bottom:6px}
+.auth-banner{background:#3a1717;border:1px solid #5b2323;color:#fecaca;padding:10px 12px;border-radius:10px;margin-bottom:14px;font-size:13px}
+.auth-divider{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;margin:14px 0}
+.auth-divider::before,.auth-divider::after{content:"";flex:1;height:1px;background:var(--line)}
 .muted{color:var(--muted)}
 .x{background:none;border:0;color:var(--muted);font-size:20px;cursor:pointer;line-height:1}
 .x:hover{color:var(--text)}
@@ -161,6 +164,9 @@ pre.logs{background:#06090d;border:1px solid var(--line);border-radius:8px;paddi
     </div>
     <h2 id="auth-title">Sign In</h2>
     <p class="sub" id="auth-sub">Sign in with your Fleet Portal account.</p>
+    <div class="auth-banner hidden" id="auth-banner"></div>
+    <a class="btn primary block hidden" id="auth-oidc" href="/api/auth/oidc/login">Sign in with SSO</a>
+    <div class="auth-divider hidden" id="auth-oidc-divider">or</div>
     <form id="auth-form" autocomplete="on">
       <label class="f"><span class="lbl">Username</span>
         <input type="text" id="auth-user" autocomplete="username" required minlength="2" maxlength="40" placeholder="admin">
@@ -225,6 +231,10 @@ pre.logs{background:#06090d;border:1px solid var(--line);border-radius:8px;paddi
 const state = {
   user: null,
   setupRequired: false,
+  oidcEnabled: false,
+  oidcProviderName: "SSO",
+  allowLocalLogin: true,
+  oidcSession: false,
   trucks: [],
   system: null,
   view: null,
@@ -304,13 +314,32 @@ function startPolling() {
 function handleUnauthorized() {
   stopPolling();
   state.user = null;
+  state.oidcSession = false;
   state.view = null;
   $("#frame").src = "about:blank";
   $("#modal-root").innerHTML = "";
-  showAuthScreen(false);
+  showAuthScreen(!!state.setupRequired);
 }
 
-function showAuthScreen(setupMode) {
+function oidcErrorFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const msg = params.get("oidc_error");
+  if (!msg) return "";
+  params.delete("oidc_error");
+  const qs = params.toString();
+  history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+  return msg;
+}
+
+function applyAuthStatus(st) {
+  state.setupRequired = !!st.setup_required;
+  state.oidcEnabled = !!st.oidc_enabled;
+  state.oidcProviderName = st.oidc_provider_name || "SSO";
+  state.allowLocalLogin = st.allow_local_login !== false;
+  state.oidcSession = !!st.oidc_session;
+}
+
+function showAuthScreen(setupMode, errorMsg) {
   state.setupRequired = !!setupMode;
   $("#overview").classList.add("hidden");
   $("#viewer").classList.add("hidden");
@@ -318,24 +347,49 @@ function showAuthScreen(setupMode) {
   $("#auth-err").textContent = "";
   $("#auth-pass").value = "";
   $("#auth-confirm").value = "";
-  if (setupMode) {
-    $("#auth-title").textContent = "Create Admin Account";
-    $("#auth-sub").textContent = "First-time setup: create the administrator account for this Fleet Portal.";
+  const banner = $("#auth-banner");
+  const oidcBtn = $("#auth-oidc");
+  const divider = $("#auth-oidc-divider");
+  const form = $("#auth-form");
+  const showOidc = state.oidcEnabled;
+  const showLocal = state.allowLocalLogin;
+  oidcBtn.classList.toggle("hidden", !showOidc);
+  oidcBtn.textContent = "Sign in with " + state.oidcProviderName;
+  divider.classList.toggle("hidden", !(showOidc && showLocal));
+  form.classList.toggle("hidden", !showLocal);
+  if (errorMsg) {
+    banner.textContent = errorMsg;
+    banner.classList.remove("hidden");
+  } else {
+    banner.textContent = "";
+    banner.classList.add("hidden");
+  }
+  if (setupMode && showLocal) {
+    $("#auth-title").textContent = showOidc ? "Sign In" : "Create Admin Account";
+    $("#auth-sub").textContent = showOidc
+      ? "Sign in with " + state.oidcProviderName + ", or create a local administrator account for fallback access."
+      : "First-time setup: create the administrator account for this Fleet Portal.";
     $("#auth-submit").textContent = "Create Admin Account";
+    $("#auth-submit").classList.toggle("primary", !showOidc);
     $("#auth-pass").autocomplete = "new-password";
     $("#auth-pass").minLength = 8;
     $("#auth-confirm-wrap").classList.remove("hidden");
     $("#auth-confirm").required = true;
   } else {
     $("#auth-title").textContent = "Sign In";
-    $("#auth-sub").textContent = "Sign in with your Fleet Portal account.";
+    $("#auth-sub").textContent = showOidc
+      ? (showLocal
+          ? "Sign in with " + state.oidcProviderName + ", or use a local Fleet Portal account."
+          : "Sign in with " + state.oidcProviderName + " to continue.")
+      : "Sign in with your Fleet Portal account.";
     $("#auth-submit").textContent = "Sign In";
+    $("#auth-submit").classList.toggle("primary", !showOidc);
     $("#auth-pass").autocomplete = "current-password";
     $("#auth-pass").minLength = 1;
     $("#auth-confirm-wrap").classList.add("hidden");
     $("#auth-confirm").required = false;
   }
-  setTimeout(() => $("#auth-user").focus(), 30);
+  if (showLocal) setTimeout(() => $("#auth-user").focus(), 30);
 }
 
 $("#auth-form").addEventListener("submit", async (e) => {
@@ -355,6 +409,7 @@ $("#auth-form").addEventListener("submit", async (e) => {
     const res = await api(endpoint, { method: "POST", body: { username, password } });
     state.user = res.user;
     state.setupRequired = false;
+    state.oidcSession = false;
     await enterPortal();
   } catch (err) {
     errEl.textContent = err.message;
@@ -384,6 +439,7 @@ function applyRoleUI() {
   $("#empty-msg").innerHTML = admin
     ? 'Click <b>+ Add Truck</b> to create the first viofosync container. Each truck gets its own container and <code>/recordings/&lt;slug&gt;</code> folder.'
     : 'No trucks have been added yet. Ask an administrator to add trucks.';
+  $("#btn-password").classList.toggle("hidden", !!state.oidcSession);
 }
 
 /* ---------------- data loading ---------------- */
@@ -881,7 +937,15 @@ $("#btn-pull").onclick = () => { if (isAdmin()) pullLatest(); };
 $("#btn-users").onclick = () => { if (isAdmin()) showUsersModal(); };
 $("#btn-password").onclick = showPasswordModal;
 $("#btn-logout").onclick = async () => {
-  try { await api("/api/auth/logout", { method: "POST" }); } catch (e) {}
+  let logoutUrl = "";
+  try {
+    const res = await api("/api/auth/logout", { method: "POST" });
+    logoutUrl = (res && res.logout_url) || "";
+  } catch (e) {}
+  if (logoutUrl) {
+    location.href = logoutUrl;
+    return;
+  }
   handleUnauthorized();
 };
 $("#btn-refresh").onclick = async () => { await Promise.all([loadTrucks(), loadSystem()]); };
@@ -896,16 +960,14 @@ async function tick() {
 (async function init() {
   try {
     const st = await api("/api/auth/status");
-    if (st.setup_required) {
-      showAuthScreen(true);
+    applyAuthStatus(st);
+    const oidcErr = oidcErrorFromUrl();
+    if (st.authenticated && st.user) {
+      state.user = st.user;
+      await enterPortal();
       return;
     }
-    if (!st.authenticated || !st.user) {
-      showAuthScreen(false);
-      return;
-    }
-    state.user = st.user;
-    await enterPortal();
+    showAuthScreen(!!st.setup_required, oidcErr);
   } catch (e) {
     toast(e.message, "bad");
   }

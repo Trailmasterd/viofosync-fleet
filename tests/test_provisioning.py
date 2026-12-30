@@ -224,6 +224,82 @@ def test_provisioning_rejects_username_email_conflict(settings, fake_client):
         assert conflict.status_code == 409
 
 
+def test_provisioning_and_oidc_work_together(settings, fake_client):
+    from oidc_fake import FakeOidcProvider
+    from tests.test_oidc import complete_login, error_location, make_oidc_app
+
+    provider = FakeOidcProvider()
+    settings.ohw_employees_api_key = API_KEY
+    app = make_oidc_app(settings, fake_client, provider)
+    with TestClient(app) as tc:
+        assert tc.post("/api/auth/setup", json={"username": "admin", "password": "adminpassword123"}).status_code == 201
+        created = tc.post(
+            "/api/provisioning/users",
+            headers=_auth_headers(),
+            json={"username": "welder1", "email": "welder1@ohw.example", "password": "welderpass1", "name": "Welder One"},
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["auth_provider"] == "local"
+        assert created.json()["has_local_password"] is True
+
+        oidc = complete_login(
+            tc,
+            provider,
+            {
+                "sub": "office-1",
+                "preferred_username": "pat",
+                "email": "pat@example.com",
+                "email_verified": True,
+                "groups": ["Office"],
+            },
+        )
+        assert oidc.status_code == 302, oidc.text
+        status = tc.get("/api/auth/status").json()
+        assert status["authenticated"] is True
+        assert status["oidc_session"] is True
+        oidc_name = status["user"]["username"]
+
+        listed = {u["username"]: u for u in tc.get("/api/provisioning/users", headers=_auth_headers()).json()["users"]}
+        assert listed["admin"]["has_local_password"] is True
+        assert listed["welder1"]["email"] == "welder1@ohw.example"
+        assert listed[oidc_name]["auth_provider"] == "oidc"
+        assert listed[oidc_name]["has_local_password"] is False
+        assert "password_hash" not in listed[oidc_name]
+
+        # Provisioning must not turn an SSO account into a local password account.
+        blocked = tc.post(
+            "/api/provisioning/users",
+            headers=_auth_headers(),
+            json={"username": oidc_name, "password": "shouldnotwork1"},
+        )
+        assert blocked.status_code == 403
+
+        deactivated = tc.post(f"/api/provisioning/users/{oidc_name}/deactivate", headers=_auth_headers())
+        assert deactivated.status_code == 200
+        assert deactivated.json()["active"] is False
+        assert tc.get("/api/auth/status").json()["authenticated"] is False
+
+        retry = complete_login(
+            tc,
+            provider,
+            {
+                "sub": "office-1",
+                "preferred_username": "pat",
+                "email": "pat@example.com",
+                "email_verified": True,
+                "groups": ["Office"],
+            },
+        )
+        assert retry.status_code == 302
+        assert "deactivated" in error_location(retry).lower()
+        assert tc.get("/api/auth/status").json()["authenticated"] is False
+
+        # Local fallback admin and provisioned employee still work.
+        assert tc.post("/api/auth/login", json={"username": "admin", "password": "adminpassword123"}).status_code == 200
+        tc.post("/api/auth/logout")
+        assert tc.post("/api/auth/login", json={"username": "welder1", "password": "welderpass1"}).status_code == 200
+
+
 def test_existing_users_json_without_active_flag_still_authenticates(settings):
     store = UserStore(settings.users_file)
     store.setup_initial_admin("admin", "adminpassword123")

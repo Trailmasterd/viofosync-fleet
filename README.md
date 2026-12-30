@@ -5,9 +5,10 @@ One authenticated web portal for a fleet of Viofo dashcams. Each truck runs its 
 network, and the Fleet Portal creates, manages, updates, and reverse-proxies them all behind a
 single login at `http://192.168.8.41:8090`.
 
-- **Single Sign-On & Multi-User Auth**: first-run **Create Admin Account** screen, bcrypt password
-  hashes in `/data/users.json`, signed HTTP-only session cookies (14 days, secret persisted in
-  `/data/.session_secret`), and `admin` / `viewer` roles.
+- **SSO & Multi-User Auth**: optional OpenID Connect SSO (Authentik) plus local username/password
+  fallback, first-run **Create Admin Account** screen, bcrypt password hashes in `/data/users.json`,
+  signed HTTP-only session cookies (14 days, secret persisted in `/data/.session_secret`), and
+  `admin` / `viewer` roles.
 - **Zero Per-Truck Passwords or Setup Wizards**: new trucks are pre-seeded with a valid
   `config.json` (`WEB_PASSWORD_DISABLED: true`, `INSTANCE_NAME`, `SESSION_SECRET`,
   `WEB_PASSWORD_HASH`) so clicking **Open** goes straight into `viofosync`.
@@ -90,14 +91,42 @@ host sources of `/data` and `/recordings`. If detection fails, set `HOST_DATA_DI
 
 - **`admin`**: full access — add/edit/delete trucks, start/stop/restart, view logs, pull updates,
   and manage users (**Users** button in the top bar). The portal prevents deleting, demoting, or
-  deactivating the last remaining active admin.
+  deactivating the last remaining active admin, and it also keeps at least one active local
+  fallback admin.
 - **`viewer`**: read-only fleet overview and full access to view trucks through `/t/<slug>/`;
   cannot create, modify, start/stop, or delete trucks, view container logs, pull images, or manage
   users.
-- Any signed-in user can change their own password via **Password** in the top bar.
-- Deactivated users stay in `/data/users.json` with `"active": false`. They cannot log in, and
-  existing session cookies stop working. Re-adding the same username or email through the
-  provisioning API reactivates the account.
+- Any signed-in **local** user can change their own password via **Password** in the top bar.
+  The button is hidden for OIDC sessions.
+- Deactivated users stay in `/data/users.json` with `"active": false`. They cannot log in
+  locally or through SSO, and existing session cookies stop working. Re-adding the same
+  username or email through the provisioning API reactivates the account.
+
+## OpenID Connect SSO (Authentik)
+
+OIDC is enabled only when `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` are all set.
+When they are unset, the portal behaves exactly as local-only auth.
+
+1. In Authentik, create an OAuth2/OpenID provider and application (example slug `dashcams`).
+2. Set the redirect URI to `https://dashcams.example.com/api/auth/oidc/callback`
+   (or `http://192.168.8.41:8090/api/auth/oidc/callback` for direct LAN access).
+3. Request scopes `openid profile email groups` and include the `groups` claim.
+4. Put members who should administer the fleet in `Admins`, and office staff in `Office`.
+   Users in neither group (for example `Shop Floor`) are denied.
+5. Add the OIDC variables to the stack environment. Keep local login enabled unless you
+   intentionally set `OIDC_ALLOW_LOCAL_LOGIN=false`.
+
+The portal uses authorization-code flow with PKCE (`S256`), validates the ID token against the
+provider JWKS, and reads `groups` from the ID token or `userinfo`. Authentik may set
+`email_verified: false` for non-admin users; the portal still links accounts by email.
+
+If the portal sits behind Nginx Proxy Manager, leave `OIDC_REDIRECT_URI` unset to derive
+`/api/auth/oidc/callback` from `X-Forwarded-Proto` and `X-Forwarded-Host`, or set the public
+HTTPS callback explicitly. Session cookies are marked `Secure` when the request is HTTPS or
+`X-Forwarded-Proto: https`.
+
+On a fresh instance, an Authentik **Admins** user can sign in before local setup. Local setup
+remains available so you can still create a fallback administrator.
 
 ## Migrating an existing single viofosync stack
 
@@ -133,11 +162,20 @@ host sources of `/data` and `/recordings`. If detection fails, set `HOST_DATA_DI
 | `PORTAL_CONTAINER_NAME` | container hostname | Used to find the portal container for host-path detection |
 | `HOST_DATA_DIR` / `HOST_RECORDINGS_DIR` | auto-detected | Override host paths for truck bind mounts |
 | `OHW_EMPLOYEES_API_KEY` | unset | Service key for `/api/provisioning/users`. Leave unset to keep the provisioning API disabled (503). |
+| `OIDC_ISSUER` | unset | OIDC issuer URL, e.g. `https://portal.example.com/application/o/dashcams/` |
+| `OIDC_CLIENT_ID` | unset | OIDC client id |
+| `OIDC_CLIENT_SECRET` | unset | OIDC client secret (never commit a real value) |
+| `OIDC_REDIRECT_URI` | derived | Optional explicit callback URL; otherwise `{proto}://{host}/api/auth/oidc/callback` |
+| `OIDC_SCOPES` | `openid profile email groups` | Scopes requested from the provider |
+| `OIDC_ADMIN_GROUPS` | `Admins` | Comma-separated groups mapped to `admin` |
+| `OIDC_VIEWER_GROUPS` | `Office` | Comma-separated groups mapped to `viewer` |
+| `OIDC_PROVIDER_NAME` | `SSO` | Label shown on the **Sign in with …** button |
+| `OIDC_ALLOW_LOCAL_LOGIN` | `true` | Keep local username/password login as a fallback |
 
 ## API
 
-- **Public**: `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/setup` (locked after first admin), `POST /api/auth/login`
-- **Authenticated (`viewer` & `admin`)**: `POST /api/auth/logout`, `POST /api/auth/password`, `GET /api/system`, `GET /api/trucks`, `GET /api/trucks/{slug}`, `/t/{slug}/*` (HTTP & WebSocket proxy)
+- **Public**: `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/setup` (locked after first local admin), `POST /api/auth/login`, `GET /api/auth/oidc/login`, `GET /api/auth/oidc/callback`
+- **Authenticated (`viewer` & `admin`)**: `POST /api/auth/logout`, `POST /api/auth/password` (local accounts only), `GET /api/system`, `GET /api/trucks`, `GET /api/trucks/{slug}`, `/t/{slug}/*` (HTTP & WebSocket proxy)
 - **Admin only**: `GET|POST /api/users`, `PATCH|DELETE /api/users/{username}`, `POST /api/trucks`, `PATCH|DELETE /api/trucks/{slug}`, `POST /api/trucks/{slug}/start|stop|restart|recreate`, `GET /api/trucks/{slug}/logs`, `POST /api/image/pull`, `POST /api/image/check`, `POST /api/trucks-recreate-all`, `POST /api/reconcile`
 - **OHW Employees provisioning** (service key, not a browser session): `GET|POST /api/provisioning/users`, `POST /api/provisioning/users/{id}/deactivate`
 
