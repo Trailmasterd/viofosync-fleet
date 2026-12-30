@@ -313,6 +313,11 @@ class UserStore:
         email: str | None,
         role: str,
     ) -> dict:
+        """Create or update an OIDC-managed account.
+
+        Local password accounts are never linked or overwritten. Matching is
+        strictly by ``oidc_sub`` on accounts that have no local password.
+        """
         sub = (sub or "").strip()
         if not sub:
             raise UserError("OIDC subject is missing.", 401)
@@ -322,28 +327,14 @@ class UserStore:
         with self._lock:
             existing = None
             for u in self._users.values():
-                if (u.get("oidc_sub") or "") == sub:
+                if (u.get("oidc_sub") or "") == sub and not u.get("password_hash"):
                     existing = u
                     break
-            if existing is None and email_norm:
-                for u in self._users.values():
-                    if (u.get("email") or "").strip().lower() == email_norm.lower():
-                        existing = u
-                        break
-            if existing is None:
-                hint_key = normalize_username(sanitize_oidc_username(username_hint or email_norm or sub))
-                candidate = self._users.get(hint_key)
-                if candidate is not None and not candidate.get("oidc_sub"):
-                    existing = candidate
             if existing is not None:
-                if existing.get("role") == "admin" and role != "admin":
-                    try:
-                        self._guard_last_admin(existing, action="demote")
-                    except UserError:
-                        role = "admin"
+                # Group mapping is authoritative: a viewer login must never keep admin.
                 existing["role"] = role
                 existing["oidc_sub"] = sub
-                existing["auth_provider"] = "oidc" if not existing.get("password_hash") else existing.get("auth_provider") or "local"
+                existing["auth_provider"] = "oidc"
                 if email_norm:
                     existing["email"] = email_norm
                 existing["updated_at"] = now
