@@ -14,6 +14,9 @@ from .users import UserStore, normalize_username
 
 SESSION_COOKIE = "fleet_session"
 SESSION_SALT = "viofosync-fleet-session-v1"
+OIDC_COOKIE = "fleet_oidc"
+OIDC_SALT = "viofosync-fleet-oidc-v1"
+OIDC_COOKIE_MAX_AGE = 600
 DEFAULT_MAX_AGE = 14 * 86400
 
 
@@ -91,20 +94,38 @@ class AuthManager:
         self.max_age = int(max_age)
         self._secret: str | None = None
         self._serializer: URLSafeTimedSerializer | None = None
+        self._oidc_serializer: URLSafeTimedSerializer | None = None
         self._secret_lock = threading.Lock()
         self.limiter = LoginRateLimiter(max_attempts=rate_limit_max, window_seconds=rate_limit_window)
+
+    def _ensure_secret(self) -> str:
+        if self._secret is None:
+            with self._secret_lock:
+                if self._secret is None:
+                    self._secret = load_or_create_secret(self.secret_path)
+        return self._secret
 
     @property
     def serializer(self) -> URLSafeTimedSerializer:
         if self._serializer is None:
+            secret = self._ensure_secret()
             with self._secret_lock:
                 if self._serializer is None:
-                    self._secret = load_or_create_secret(self.secret_path)
-                    self._serializer = URLSafeTimedSerializer(self._secret, salt=SESSION_SALT)
+                    self._serializer = URLSafeTimedSerializer(secret, salt=SESSION_SALT)
         return self._serializer
 
-    def sign(self, username: str, role: str) -> str:
-        return self.serializer.dumps({"u": normalize_username(username), "r": role})
+    @property
+    def oidc_serializer(self) -> URLSafeTimedSerializer:
+        if self._oidc_serializer is None:
+            secret = self._ensure_secret()
+            with self._secret_lock:
+                if self._oidc_serializer is None:
+                    self._oidc_serializer = URLSafeTimedSerializer(secret, salt=OIDC_SALT)
+        return self._oidc_serializer
+
+    def sign(self, username: str, role: str, method: str = "local") -> str:
+        auth_method = "oidc" if method == "oidc" else "local"
+        return self.serializer.dumps({"u": normalize_username(username), "r": role, "m": auth_method})
 
     def verify(self, token: str | None) -> dict | None:
         if not token:
@@ -115,10 +136,22 @@ class AuthManager:
             return None
         if not isinstance(payload, dict) or not payload.get("u"):
             return None
-        return self.users.get(payload["u"])
+        user = self.users.get(payload["u"])
+        if user is None:
+            return None
+        user = dict(user)
+        user["auth_method"] = "oidc" if payload.get("m") == "oidc" else "local"
+        return user
 
-    def set_cookie(self, response: Response, username: str, role: str, secure: bool = False) -> None:
-        token = self.sign(username, role)
+    def set_cookie(
+        self,
+        response: Response,
+        username: str,
+        role: str,
+        secure: bool = False,
+        method: str = "local",
+    ) -> None:
+        token = self.sign(username, role, method=method)
         response.set_cookie(
             key=SESSION_COOKIE,
             value=token,
@@ -132,6 +165,32 @@ class AuthManager:
     def clear_cookie(self, response: Response) -> None:
         response.delete_cookie(key=SESSION_COOKIE, path="/")
 
+    def sign_oidc_state(self, payload: dict) -> str:
+        return self.oidc_serializer.dumps(payload)
+
+    def load_oidc_state(self, token: str | None) -> dict | None:
+        if not token:
+            return None
+        try:
+            payload = self.oidc_serializer.loads(token, max_age=OIDC_COOKIE_MAX_AGE)
+        except (BadSignature, SignatureExpired):
+            return None
+        return payload if isinstance(payload, dict) else None
+
+    def set_oidc_cookie(self, response: Response, payload: dict, secure: bool = False) -> None:
+        response.set_cookie(
+            key=OIDC_COOKIE,
+            value=self.sign_oidc_state(payload),
+            max_age=OIDC_COOKIE_MAX_AGE,
+            httponly=True,
+            samesite="lax",
+            secure=secure,
+            path="/",
+        )
+
+    def clear_oidc_cookie(self, response: Response) -> None:
+        response.delete_cookie(key=OIDC_COOKIE, path="/")
+
     def user_from_request(self, request: Request) -> dict | None:
         return self.verify(request.cookies.get(SESSION_COOKIE))
 
@@ -144,6 +203,31 @@ def client_ip(request: Request) -> str:
     if xff:
         return xff.split(",")[0].strip()
     return request.client.host if request.client else "unknown"
+
+
+def forwarded_proto(request: Request) -> str:
+    raw = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if raw in ("http", "https"):
+        return raw
+    return (request.url.scheme or "http").lower()
+
+
+def forwarded_host(request: Request) -> str:
+    raw = (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+    if raw:
+        return raw
+    host = (request.headers.get("host") or "").strip()
+    if host:
+        return host
+    return request.url.netloc
+
+
+def request_is_https(request: Request) -> bool:
+    return forwarded_proto(request) == "https"
+
+
+def public_base_url(request: Request) -> str:
+    return f"{forwarded_proto(request)}://{forwarded_host(request)}"
 
 
 def require_user(request: Request) -> dict:

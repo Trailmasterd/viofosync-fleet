@@ -18,6 +18,17 @@ def _int(value: str | None, default: int) -> int:
         return default
 
 
+def _csv(value: str | None, default: str) -> tuple[str, ...]:
+    raw = default if value is None or str(value).strip() == "" else str(value)
+    items = tuple(part.strip() for part in raw.split(",") if part.strip())
+    return items or tuple(part.strip() for part in default.split(",") if part.strip())
+
+
+def _optional(value: str | None) -> str | None:
+    text = (value or "").strip()
+    return text or None
+
+
 @dataclass
 class Settings:
     data_dir: str = "/data"
@@ -41,7 +52,26 @@ class Settings:
     registry_timeout: float = 10.0
     expose_truck_ports: bool = False
     session_max_age: int = 14 * 86400
+    oidc_issuer: str | None = None
+    oidc_client_id: str | None = None
+    oidc_client_secret: str | None = None
+    oidc_redirect_uri: str | None = None
+    oidc_scopes: str = "openid profile email groups"
+    oidc_admin_groups: tuple[str, ...] = ("Admins",)
+    oidc_viewer_groups: tuple[str, ...] = ("Office",)
+    oidc_provider_name: str = "SSO"
+    oidc_allow_local_login: bool = True
     extra: dict = field(default_factory=dict)
+
+    @property
+    def oidc_enabled(self) -> bool:
+        return bool(self.oidc_issuer and self.oidc_client_id and self.oidc_client_secret)
+
+    @property
+    def allow_local_login(self) -> bool:
+        if not self.oidc_enabled:
+            return True
+        return self.oidc_allow_local_login
 
     @property
     def fleet_file(self) -> str:
@@ -84,4 +114,14 @@ class Settings:
             registry_timeout=float(e.get("REGISTRY_TIMEOUT", "10") or 10),
             expose_truck_ports=_bool(e.get("EXPOSE_TRUCK_PORTS"), False),
             session_max_age=_int(e.get("SESSION_MAX_AGE"), 14 * 86400),
+            oidc_issuer=_optional(e.get("OIDC_ISSUER")),
+            oidc_client_id=_optional(e.get("OIDC_CLIENT_ID")),
+            oidc_client_secret=_optional(e.get("OIDC_CLIENT_SECRET")),
+            oidc_redirect_uri=_optional(e.get("OIDC_REDIRECT_URI")),
+            oidc_scopes=(e.get("OIDC_SCOPES") or "openid profile email groups").strip()
+            or "openid profile email groups",
+            oidc_admin_groups=_csv(e.get("OIDC_ADMIN_GROUPS"), "Admins"),
+            oidc_viewer_groups=_csv(e.get("OIDC_VIEWER_GROUPS"), "Office"),
+            oidc_provider_name=(e.get("OIDC_PROVIDER_NAME") or "SSO").strip() or "SSO",
+            oidc_allow_local_login=_bool(e.get("OIDC_ALLOW_LOCAL_LOGIN"), True),
         )

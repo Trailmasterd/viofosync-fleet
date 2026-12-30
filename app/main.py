@@ -3,17 +3,28 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from urllib.parse import quote
 
-from .auth import AuthManager, client_ip, require_admin, require_user
+from .auth import (
+    OIDC_COOKIE,
+    AuthManager,
+    client_ip,
+    public_base_url,
+    request_is_https,
+    require_admin,
+    require_user,
+)
 from .config import Settings
 from .docker_manager import DockerManager, DockerUnavailable
 from .fleet import FleetError, FleetService, probe_all
+from .oidc import OidcClient, OidcError, extract_groups, map_role, pkce_pair, username_hint
 from .proxy import router as proxy_router
 from .users import UserError, UserStore
 
@@ -24,6 +35,14 @@ logging.basicConfig(
 log = logging.getLogger("fleet.api")
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+
+
+def secrets_equal(left: str | None, right: str | None) -> bool:
+    if not isinstance(left, str) or not isinstance(right, str):
+        return False
+    if len(left) != len(right):
+        return False
+    return secrets.compare_digest(left, right)
 
 
 class SetupRequest(BaseModel):
@@ -107,6 +126,9 @@ def create_app(settings: Settings | None = None, docker=None) -> FastAPI:
         client = getattr(app.state, "proxy_client", None)
         if client is not None:
             await client.aclose()
+        oidc = getattr(app.state, "oidc", None)
+        if oidc is not None:
+            oidc.close()
 
     app = FastAPI(title="ViofoSync Fleet Portal", lifespan=lifespan)
     app.state.settings = settings
@@ -117,6 +139,7 @@ def create_app(settings: Settings | None = None, docker=None) -> FastAPI:
         secret_path=settings.session_secret_file,
         max_age=settings.session_max_age,
     )
+    app.state.oidc = OidcClient(settings) if settings.oidc_enabled else None
 
     @app.exception_handler(FleetError)
     async def fleet_error_handler(request: Request, exc: FleetError):
@@ -139,6 +162,34 @@ def create_app(settings: Settings | None = None, docker=None) -> FastAPI:
     def users() -> UserStore:
         return app.state.users
 
+    def oidc() -> OidcClient:
+        client = app.state.oidc
+        if client is None:
+            raise HTTPException(status_code=404, detail="OIDC is not configured.")
+        return client
+
+    def oidc_redirect_uri(request: Request) -> str:
+        if settings.oidc_redirect_uri:
+            return settings.oidc_redirect_uri
+        return public_base_url(request).rstrip("/") + "/api/auth/oidc/callback"
+
+    def oidc_error_redirect(message: str) -> RedirectResponse:
+        return RedirectResponse(url="/?oidc_error=" + quote(message, safe=""), status_code=302)
+
+    def auth_status_payload(request: Request) -> dict:
+        setup_required = not users().has_local_users()
+        user = auth().user_from_request(request)
+        oidc_session = bool(user and user.get("auth_method") == "oidc")
+        return {
+            "setup_required": setup_required,
+            "authenticated": user is not None,
+            "user": {"username": user["username"], "role": user["role"]} if user else None,
+            "oidc_enabled": settings.oidc_enabled,
+            "oidc_provider_name": settings.oidc_provider_name,
+            "allow_local_login": settings.allow_local_login,
+            "oidc_session": oidc_session,
+        }
+
     # ---- UI -----------------------------------------------------------
     @app.get("/", include_in_schema=False)
     def index():
@@ -157,24 +208,21 @@ def create_app(settings: Settings | None = None, docker=None) -> FastAPI:
 
     @app.get("/api/auth/status")
     def auth_status(request: Request):
-        setup_required = users().count() == 0
-        user = None if setup_required else auth().user_from_request(request)
-        return {
-            "setup_required": setup_required,
-            "authenticated": user is not None,
-            "user": {"username": user["username"], "role": user["role"]} if user else None,
-        }
+        return auth_status_payload(request)
 
     @app.post("/api/auth/setup", status_code=201)
     def auth_setup(body: SetupRequest, request: Request, response: Response):
+        if not settings.allow_local_login:
+            raise HTTPException(status_code=403, detail="Local login is disabled.")
         user = users().setup_initial_admin(body.username, body.password)
-        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-        auth().set_cookie(response, user["username"], user["role"], secure=secure)
+        auth().set_cookie(response, user["username"], user["role"], secure=request_is_https(request), method="local")
         return {"authenticated": True, "user": {"username": user["username"], "role": user["role"]}}
 
     @app.post("/api/auth/login")
     def auth_login(body: LoginRequest, request: Request, response: Response):
-        if users().count() == 0:
+        if not settings.allow_local_login:
+            raise HTTPException(status_code=403, detail="Local login is disabled.")
+        if not users().has_local_users():
             raise HTTPException(status_code=403, detail="Initial admin setup is required first.")
         ip = client_ip(request)
         retry_after = auth().limiter.check(ip)
@@ -189,17 +237,121 @@ def create_app(settings: Settings | None = None, docker=None) -> FastAPI:
             auth().limiter.record_failure(ip)
             raise HTTPException(status_code=401, detail="Invalid username or password.")
         auth().limiter.reset(ip)
-        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-        auth().set_cookie(response, user["username"], user["role"], secure=secure)
+        auth().set_cookie(response, user["username"], user["role"], secure=request_is_https(request), method="local")
         return {"authenticated": True, "user": {"username": user["username"], "role": user["role"]}}
 
+    @app.get("/api/auth/oidc/login")
+    def oidc_login(request: Request):
+        if not settings.oidc_enabled:
+            raise HTTPException(status_code=404, detail="OIDC is not configured.")
+        try:
+            redirect_uri = oidc_redirect_uri(request)
+            state = secrets.token_urlsafe(32)
+            nonce = secrets.token_urlsafe(32)
+            verifier, challenge = pkce_pair()
+            url = oidc().authorization_url(
+                redirect_uri=redirect_uri,
+                state=state,
+                nonce=nonce,
+                challenge=challenge,
+            )
+        except OidcError as exc:
+            log.warning("OIDC login start failed: %s", exc.message)
+            return oidc_error_redirect("SSO sign-in could not be started. Try again or use local login.")
+        response = RedirectResponse(url=url, status_code=302)
+        auth().set_oidc_cookie(
+            response,
+            {
+                "state": state,
+                "nonce": nonce,
+                "verifier": verifier,
+                "redirect_uri": redirect_uri,
+            },
+            secure=request_is_https(request),
+        )
+        return response
+
+    @app.get("/api/auth/oidc/callback")
+    def oidc_callback(request: Request):
+        if not settings.oidc_enabled:
+            raise HTTPException(status_code=404, detail="OIDC is not configured.")
+        error = request.query_params.get("error")
+        if error:
+            description = request.query_params.get("error_description") or error
+            response = oidc_error_redirect(f"SSO sign-in failed: {description}")
+            auth().clear_oidc_cookie(response)
+            return response
+        code = request.query_params.get("code")
+        state = request.query_params.get("state")
+        stored = auth().load_oidc_state(request.cookies.get(OIDC_COOKIE))
+        if not code or not state or not stored:
+            response = oidc_error_redirect("SSO sign-in failed: invalid or expired login state. Please try again.")
+            auth().clear_oidc_cookie(response)
+            return response
+        if not secrets_equal(state, stored.get("state")):
+            response = oidc_error_redirect("SSO sign-in failed: invalid or expired login state. Please try again.")
+            auth().clear_oidc_cookie(response)
+            return response
+        try:
+            token_payload = oidc().exchange_code(
+                code=code,
+                redirect_uri=stored.get("redirect_uri") or oidc_redirect_uri(request),
+                code_verifier=stored.get("verifier") or "",
+            )
+            claims = oidc().resolve_claims(token_payload, stored.get("nonce") or "")
+        except OidcError as exc:
+            log.warning("OIDC callback failed: %s", exc.message)
+            response = oidc_error_redirect("SSO sign-in failed. Please try again.")
+            auth().clear_oidc_cookie(response)
+            return response
+        role = map_role(
+            extract_groups(claims),
+            settings.oidc_admin_groups,
+            settings.oidc_viewer_groups,
+        )
+        if role is None:
+            allowed = ", ".join(settings.oidc_admin_groups + settings.oidc_viewer_groups)
+            response = oidc_error_redirect(
+                f"Access denied. Your account is not in an authorized group ({allowed})."
+            )
+            auth().clear_oidc_cookie(response)
+            return response
+        try:
+            user = users().upsert_oidc_user(
+                sub=str(claims.get("sub") or ""),
+                username_hint=username_hint(claims),
+                email=claims.get("email") if isinstance(claims.get("email"), str) else None,
+                role=role,
+            )
+        except UserError as exc:
+            response = oidc_error_redirect(exc.message)
+            auth().clear_oidc_cookie(response)
+            return response
+        response = RedirectResponse(url="/", status_code=302)
+        auth().clear_oidc_cookie(response)
+        auth().set_cookie(
+            response,
+            user["username"],
+            user["role"],
+            secure=request_is_https(request),
+            method="oidc",
+        )
+        return response
+
     @app.post("/api/auth/logout")
-    def auth_logout(response: Response, _user: dict = Depends(require_user)):
+    def auth_logout(request: Request, response: Response, user: dict = Depends(require_user)):
         auth().clear_cookie(response)
-        return {"ok": True}
+        payload = {"ok": True}
+        if user.get("auth_method") == "oidc" and settings.oidc_enabled and app.state.oidc is not None:
+            logout_url = app.state.oidc.end_session_url(public_base_url(request).rstrip("/") + "/")
+            if logout_url:
+                payload["logout_url"] = logout_url
+        return payload
 
     @app.post("/api/auth/password")
     def auth_change_password(body: PasswordChangeRequest, user: dict = Depends(require_user)):
+        if user.get("auth_method") == "oidc" or not user.get("has_local_password"):
+            raise HTTPException(status_code=403, detail="Password changes are not available for SSO accounts.")
         users().change_password(user["username"], body.current_password, body.new_password)
         return {"ok": True}
 

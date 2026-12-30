@@ -17,7 +17,12 @@ from app.users import UserStore
 # ---- first-run setup & permanent lock ----------------------------------
 def test_first_run_setup_and_permanent_lock(anon_client):
     st = anon_client.get("/api/auth/status").json()
-    assert st == {"setup_required": True, "authenticated": False, "user": None}
+    assert st["setup_required"] is True
+    assert st["authenticated"] is False
+    assert st["user"] is None
+    assert st["oidc_enabled"] is False
+    assert st["allow_local_login"] is True
+    assert st["oidc_session"] is False
 
     # Login before setup is rejected
     assert anon_client.post("/api/auth/login", json={"username": "admin", "password": "password123"}).status_code == 403
@@ -29,7 +34,11 @@ def test_first_run_setup_and_permanent_lock(anon_client):
     assert SESSION_COOKIE in anon_client.cookies
 
     st2 = anon_client.get("/api/auth/status").json()
-    assert st2 == {"setup_required": False, "authenticated": True, "user": {"username": "David", "role": "admin"}}
+    assert st2["setup_required"] is False
+    assert st2["authenticated"] is True
+    assert st2["user"] == {"username": "David", "role": "admin"}
+    assert st2["oidc_enabled"] is False
+    assert st2["oidc_session"] is False
 
     # Second setup attempt is permanently locked (403)
     r2 = anon_client.post("/api/auth/setup", json={"username": "hacker", "password": "password123"})
