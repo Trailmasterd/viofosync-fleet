@@ -327,6 +327,14 @@ def create_app(settings: Settings | None = None, docker=None) -> FastAPI:
             response = oidc_error_redirect(exc.message)
             auth().clear_oidc_cookie(response)
             return response
+        if role == "viewer" and user.get("role") != "viewer":
+            response = oidc_error_redirect("SSO sign-in failed. Please try again.")
+            auth().clear_oidc_cookie(response)
+            return response
+        if user.get("has_local_password"):
+            response = oidc_error_redirect("SSO sign-in failed. Please try again.")
+            auth().clear_oidc_cookie(response)
+            return response
         response = RedirectResponse(url="/", status_code=302)
         auth().clear_oidc_cookie(response)
         auth().set_cookie(

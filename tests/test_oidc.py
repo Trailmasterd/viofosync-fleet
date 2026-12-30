@@ -381,6 +381,112 @@ def test_local_login_can_be_disabled(settings, fake_client):
         assert tc.get("/api/system").status_code == 200
 
 
+def test_office_oidc_user_cannot_inherit_local_admin_by_username_or_email(settings, fake_client):
+    provider = FakeOidcProvider()
+    app = make_oidc_app(settings, fake_client, provider)
+    with TestClient(app) as tc:
+        setup = tc.post("/api/auth/setup", json={"username": "admin", "password": "adminpassword123"})
+        assert setup.status_code == 201, setup.text
+        # Simulate a stored email on the local fallback admin.
+        raw = app.state.users._users["admin"]
+        raw["email"] = "admin@example.com"
+        app.state.users._save()
+        tc.post("/api/auth/logout")
+
+        response = complete_login(
+            tc,
+            provider,
+            {
+                "sub": "office-collide",
+                "preferred_username": "admin",
+                "email": "admin@example.com",
+                "email_verified": False,
+                "groups": ["Office"],
+            },
+        )
+        assert response.status_code == 302, response.text
+        assert response.headers["location"] == "/"
+        status = tc.get("/api/auth/status").json()
+        assert status["authenticated"] is True
+        assert status["user"]["role"] == "viewer"
+        assert status["user"]["username"] != "admin"
+        assert status["oidc_session"] is True
+        assert tc.get("/api/users").status_code == 403
+
+        tc.post("/api/auth/logout")
+        local = tc.post("/api/auth/login", json={"username": "admin", "password": "adminpassword123"})
+        assert local.status_code == 200
+        assert local.json()["user"] == {"username": "admin", "role": "admin"}
+        users = {u["username"]: u for u in tc.get("/api/users").json()["users"]}
+        assert users["admin"]["role"] == "admin"
+        assert users["admin"]["has_local_password"] is True
+        assert users[status["user"]["username"]]["role"] == "viewer"
+        assert users[status["user"]["username"]]["has_local_password"] is False
+
+
+def test_admins_oidc_user_does_not_hijack_local_admin_account(settings, fake_client):
+    provider = FakeOidcProvider()
+    app = make_oidc_app(settings, fake_client, provider)
+    with TestClient(app) as tc:
+        setup = tc.post("/api/auth/setup", json={"username": "admin", "password": "adminpassword123"})
+        assert setup.status_code == 201, setup.text
+        tc.post("/api/auth/logout")
+
+        response = complete_login(
+            tc,
+            provider,
+            {
+                "sub": "admins-collide",
+                "preferred_username": "admin",
+                "email": "other-admin@example.com",
+                "email_verified": True,
+                "groups": ["Admins"],
+            },
+        )
+        assert response.status_code == 302, response.text
+        status = tc.get("/api/auth/status").json()
+        assert status["user"]["role"] == "admin"
+        assert status["user"]["username"] != "admin"
+        assert status["oidc_session"] is True
+
+        tc.post("/api/auth/logout")
+        local = tc.post("/api/auth/login", json={"username": "admin", "password": "adminpassword123"})
+        assert local.status_code == 200
+        assert local.json()["user"]["role"] == "admin"
+        users = {u["username"]: u for u in tc.get("/api/users").json()["users"]}
+        assert users["admin"]["role"] == "admin"
+        assert users["admin"]["has_local_password"] is True
+        assert users["admin"]["auth_provider"] == "local"
+        oidc_name = status["user"]["username"]
+        assert users[oidc_name]["auth_provider"] == "oidc"
+        assert users[oidc_name]["has_local_password"] is False
+
+
+def test_oidc_viewer_login_cannot_retain_admin_role(settings, fake_client):
+    from app.users import UserStore
+
+    store = UserStore(settings.users_file)
+    store.setup_initial_admin("admin", "adminpassword123")
+    created = store.upsert_oidc_user(
+        sub="flip-1",
+        username_hint="flipuser",
+        email="flip@example.com",
+        role="admin",
+    )
+    assert created["role"] == "admin"
+    updated = store.upsert_oidc_user(
+        sub="flip-1",
+        username_hint="flipuser",
+        email="flip@example.com",
+        role="viewer",
+    )
+    assert updated["username"] == created["username"]
+    assert updated["role"] == "viewer"
+    local = store.get("admin")
+    assert local["role"] == "admin"
+    assert store.authenticate("admin", "adminpassword123")["role"] == "admin"
+
+
 def test_oidc_login_discovery_failure_redirects(settings, fake_client):
     provider = FakeOidcProvider()
     provider.fail_discovery = True
