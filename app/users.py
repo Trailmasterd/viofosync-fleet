@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import tempfile
 import threading
 
@@ -12,8 +13,11 @@ import bcrypt
 from .store import utcnow_iso
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,39}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 VALID_ROLES = {"admin", "viewer"}
 MIN_PASSWORD_LEN = 8
+MAX_NAME_LEN = 120
+MAX_EMAIL_LEN = 254
 
 
 class UserError(Exception):
@@ -25,6 +29,17 @@ class UserError(Exception):
 
 def normalize_username(username: str) -> str:
     return (username or "").strip().lower()
+
+
+def normalize_email(email: str | None) -> str:
+    return (email or "").strip().lower()
+
+
+def is_active_record(record: dict | None) -> bool:
+    """Existing records without an `active` flag are treated as active."""
+    if not record:
+        return False
+    return record.get("active", True) is not False
 
 
 def validate_username(username: str) -> str:
@@ -51,6 +66,42 @@ def validate_role(role: str) -> str:
     return r
 
 
+def validate_email(email: str | None) -> str | None:
+    if email is None:
+        return None
+    raw = email.strip()
+    if raw == "":
+        return None
+    if len(raw) > MAX_EMAIL_LEN or not EMAIL_RE.match(raw):
+        raise UserError("Email must be a valid address.", 422)
+    return raw.lower()
+
+
+def validate_name(name: str | None) -> str | None:
+    if name is None:
+        return None
+    raw = " ".join(name.split())
+    if raw == "":
+        return None
+    if len(raw) > MAX_NAME_LEN:
+        raise UserError(f"Name must be at most {MAX_NAME_LEN} characters.", 422)
+    return raw
+
+
+def username_from_email(email: str) -> str:
+    """Derive a portal username from an email local-part."""
+    local = (email or "").split("@", 1)[0]
+    cleaned = re.sub(r"[^a-zA-Z0-9._-]", ".", local)
+    cleaned = cleaned.strip("._-")
+    if not cleaned:
+        cleaned = "user"
+    if not cleaned[0].isalnum():
+        cleaned = "u" + cleaned
+    if len(cleaned) < 2:
+        cleaned = (cleaned + "user")[:2]
+    return cleaned[:40]
+
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
@@ -65,16 +116,22 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 
 def public_user(record: dict) -> dict:
+    active = is_active_record(record)
+    username = record["username"]
     has_local_password = bool(record.get("password_hash"))
     provider = (record.get("auth_provider") or ("local" if has_local_password else "oidc")).strip().lower()
     return {
-        "username": record["username"],
+        "id": username,
+        "username": username,
+        "email": record.get("email") or None,
+        "name": record.get("name") or username,
         "role": record["role"],
+        "active": active,
+        "status": "active" if active else "disabled",
         "created_at": record.get("created_at"),
         "updated_at": record.get("updated_at"),
         "auth_provider": provider,
         "has_local_password": has_local_password,
-        "email": record.get("email") or None,
     }
 
 
@@ -150,20 +207,68 @@ class UserStore:
             return any(bool(u.get("password_hash")) for u in self._users.values())
 
     def admin_count(self) -> int:
+        """Count active admins so a disabled admin cannot be the last remaining admin."""
         with self._lock:
-            return sum(1 for u in self._users.values() if u.get("role") == "admin")
+            return sum(
+                1
+                for u in self._users.values()
+                if u.get("role") == "admin" and is_active_record(u)
+            )
 
     def local_admin_count(self) -> int:
         with self._lock:
             return sum(
                 1
                 for u in self._users.values()
-                if u.get("role") == "admin" and bool(u.get("password_hash"))
+                if u.get("role") == "admin" and bool(u.get("password_hash")) and is_active_record(u)
             )
 
     def list(self) -> list[dict]:
         with self._lock:
             return [public_user(u) for _, u in sorted(self._users.items())]
+
+    def _lookup_unlocked(self, ident: str) -> dict | None:
+        raw = (ident or "").strip()
+        if not raw:
+            return None
+        key = normalize_username(raw)
+        found = self._users.get(key)
+        if found is not None:
+            return found
+        email_key = normalize_email(raw)
+        if "@" not in email_key:
+            return None
+        for u in self._users.values():
+            if normalize_email(u.get("email")) == email_key:
+                return u
+        return None
+
+    def _email_owner_unlocked(self, email: str | None, exclude_key: str | None = None) -> dict | None:
+        email_key = normalize_email(email)
+        if not email_key:
+            return None
+        for key, u in self._users.items():
+            if exclude_key is not None and key == exclude_key:
+                continue
+            if normalize_email(u.get("email")) == email_key:
+                return u
+        return None
+
+    def _unique_username_unlocked(self, base: str) -> str:
+        candidate = validate_username(base)
+        key = normalize_username(candidate)
+        if key not in self._users:
+            return candidate
+        stem = candidate[:36]
+        for n in range(2, 1000):
+            suffix = str(n)
+            trimmed = stem[: 40 - len(suffix)]
+            if not trimmed[0].isalnum():
+                trimmed = "u" + trimmed[1:]
+            next_name = f"{trimmed}{suffix}"
+            if normalize_username(next_name) not in self._users:
+                return validate_username(next_name)
+        raise UserError("Could not allocate a unique username.", 409)
 
     def get(self, username: str) -> dict | None:
         key = normalize_username(username)
@@ -171,11 +276,16 @@ class UserStore:
             u = self._users.get(key)
             return public_user(u) if u else None
 
+    def find(self, ident: str) -> dict | None:
+        with self._lock:
+            u = self._lookup_unlocked(ident)
+            return public_user(u) if u else None
+
     def authenticate(self, username: str, password: str) -> dict | None:
         key = normalize_username(username)
         with self._lock:
             u = self._users.get(key)
-            if u is None:
+            if u is None or not is_active_record(u):
                 return None
             pw_hash = u.get("password_hash") or ""
         if not pw_hash:
@@ -184,20 +294,34 @@ class UserStore:
             return public_user(u)
         return None
 
-    def create(self, username: str, password: str, role: str = "viewer") -> dict:
+    def create(
+        self,
+        username: str,
+        password: str,
+        role: str = "viewer",
+        name: str | None = None,
+        email: str | None = None,
+    ) -> dict:
         display = validate_username(username)
         validate_password(password)
         role = validate_role(role)
+        name = validate_name(name)
+        email = validate_email(email)
         key = normalize_username(display)
         pw_hash = hash_password(password)
         now = utcnow_iso()
         with self._lock:
             if key in self._users:
                 raise UserError(f"User '{display}' already exists.", 409)
+            if self._email_owner_unlocked(email) is not None:
+                raise UserError(f"Email '{email}' is already in use.", 409)
             rec = {
                 "username": display,
                 "password_hash": pw_hash,
                 "role": role,
+                "name": name,
+                "email": email,
+                "active": True,
                 "auth_provider": "local",
                 "created_at": now,
                 "updated_at": now,
@@ -221,6 +345,9 @@ class UserStore:
                 "username": display,
                 "password_hash": pw_hash,
                 "role": "admin",
+                "name": None,
+                "email": None,
+                "active": True,
                 "auth_provider": "local",
                 "created_at": now,
                 "updated_at": now,
@@ -229,10 +356,19 @@ class UserStore:
             self._save()
             return public_user(rec)
 
-    def update(self, username: str, role: str | None = None, password: str | None = None) -> dict:
+    def update(
+        self,
+        username: str,
+        role: str | None = None,
+        password: str | None = None,
+        name: str | None = None,
+        email: str | None = None,
+    ) -> dict:
         key = normalize_username(username)
         new_role = validate_role(role) if role is not None else None
         new_hash = hash_password(validate_password(password)) if password is not None else None
+        new_name = validate_name(name) if name is not None else None
+        new_email = validate_email(email) if email is not None else None
         with self._lock:
             u = self._users.get(key)
             if u is None:
@@ -243,11 +379,109 @@ class UserStore:
             elif new_role is not None:
                 u["role"] = new_role
             if new_hash is not None:
+                if not u.get("password_hash") and (u.get("auth_provider") or "") == "oidc":
+                    raise UserError("Password changes are not available for SSO accounts.", 403)
                 u["password_hash"] = new_hash
                 if not u.get("auth_provider"):
                     u["auth_provider"] = "local"
+            if name is not None:
+                u["name"] = new_name
+            if email is not None:
+                owner = self._email_owner_unlocked(new_email, exclude_key=key)
+                if owner is not None:
+                    raise UserError(f"Email '{new_email}' is already in use.", 409)
+                u["email"] = new_email
             u["updated_at"] = utcnow_iso()
             self._save()
+            return public_user(u)
+
+    def upsert(
+        self,
+        username: str | None = None,
+        email: str | None = None,
+        name: str | None = None,
+        role: str | None = None,
+        password: str | None = None,
+    ) -> tuple[dict, bool]:
+        """Create or update a user. Returns (public_user, created)."""
+        email = validate_email(email)
+        name = validate_name(name)
+        display = validate_username(username) if username else None
+        new_role = validate_role(role) if role is not None else None
+        if password is not None:
+            validate_password(password)
+
+        if not display and not email:
+            raise UserError("Provide a username or email.", 422)
+
+        with self._lock:
+            by_username = self._users.get(normalize_username(display)) if display else None
+            by_email = self._email_owner_unlocked(email) if email else None
+            if by_username is not None and by_email is not None and by_username is not by_email:
+                raise UserError("Username and email refer to different users.", 409)
+
+            existing = by_username or by_email
+            now = utcnow_iso()
+
+            if existing is None:
+                if display is None:
+                    display = self._unique_username_unlocked(username_from_email(email or ""))
+                key = normalize_username(display)
+                assigned_role = new_role or "viewer"
+                raw_password = password if password is not None else secrets.token_urlsafe(24)
+                rec = {
+                    "username": display,
+                    "password_hash": hash_password(raw_password),
+                    "role": assigned_role,
+                    "name": name,
+                    "email": email,
+                    "active": True,
+                    "auth_provider": "local",
+                    "created_at": now,
+                    "updated_at": now,
+                }
+                self._users[key] = rec
+                self._save()
+                return public_user(rec), True
+
+            key = normalize_username(existing["username"])
+            oidc_only = not existing.get("password_hash") and (existing.get("auth_provider") or "") == "oidc"
+            if display is not None and normalize_username(display) != key:
+                raise UserError("Username does not match the existing user for that email.", 409)
+            if email is not None:
+                owner = self._email_owner_unlocked(email, exclude_key=key)
+                if owner is not None:
+                    raise UserError(f"Email '{email}' is already in use.", 409)
+                existing["email"] = email
+            if name is not None:
+                existing["name"] = name
+            if new_role is not None:
+                if existing.get("role") == "admin" and new_role != "admin":
+                    self._guard_last_admin(existing, action="demote")
+                existing["role"] = new_role
+            if password is not None:
+                if oidc_only:
+                    raise UserError("Password changes are not available for SSO accounts.", 403)
+                existing["password_hash"] = hash_password(password)
+                if not existing.get("auth_provider"):
+                    existing["auth_provider"] = "local"
+            existing["active"] = True
+            existing["updated_at"] = now
+            self._save()
+            return public_user(existing), False
+
+    def deactivate(self, ident: str) -> dict:
+        """Disable a user in place so history is kept and login is blocked."""
+        with self._lock:
+            u = self._lookup_unlocked(ident)
+            if u is None:
+                raise UserError(f"User '{ident}' not found.", 404)
+            if u.get("role") == "admin" and is_active_record(u):
+                self._guard_last_admin(u, action="deactivate")
+            if is_active_record(u):
+                u["active"] = False
+                u["updated_at"] = utcnow_iso()
+                self._save()
             return public_user(u)
 
     def change_password(self, username: str, current_password: str, new_password: str) -> dict:
@@ -255,7 +489,7 @@ class UserStore:
         validate_password(new_password)
         with self._lock:
             u = self._users.get(key)
-            if u is None:
+            if u is None or not is_active_record(u):
                 raise UserError("User not found.", 404)
             if not u.get("password_hash"):
                 raise UserError("Password changes are not available for SSO accounts.", 403)
@@ -279,7 +513,14 @@ class UserStore:
             return {"username": u["username"], "deleted": True}
 
     def _guard_last_admin(self, record: dict, action: str) -> None:
-        verb = "demote" if action == "demote" else "delete"
+        if action == "demote":
+            verb = "demote"
+        elif action == "deactivate":
+            verb = "deactivate"
+        else:
+            verb = "delete"
+        if not is_active_record(record):
+            return
         if record.get("password_hash") and self.local_admin_count() <= 1:
             raise UserError(f"Cannot {verb} the last remaining local admin.", 409)
         if self.admin_count() <= 1:
@@ -331,6 +572,8 @@ class UserStore:
                     existing = u
                     break
             if existing is not None:
+                if not is_active_record(existing):
+                    raise UserError("This account has been deactivated.", 403)
                 # Group mapping is authoritative: a viewer login must never keep admin.
                 existing["role"] = role
                 existing["oidc_sub"] = sub
@@ -348,6 +591,7 @@ class UserStore:
                 "auth_provider": "oidc",
                 "oidc_sub": sub,
                 "email": email_norm,
+                "active": True,
                 "created_at": now,
                 "updated_at": now,
             }

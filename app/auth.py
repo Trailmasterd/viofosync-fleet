@@ -137,7 +137,7 @@ class AuthManager:
         if not isinstance(payload, dict) or not payload.get("u"):
             return None
         user = self.users.get(payload["u"])
-        if user is None:
+        if user is None or user.get("active") is False:
             return None
         user = dict(user)
         user["auth_method"] = "oidc" if payload.get("m") == "oidc" else "local"

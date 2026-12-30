@@ -18,6 +18,7 @@ services:
       PATCH_NVENC_PROBE: "true"
       EXPOSE_TRUCK_PORTS: "false"
       PORTAL_CONTAINER_NAME: viofosync-fleet
+      # OHW_EMPLOYEES_API_KEY: "replace-with-a-long-random-secret"
       # Optional OpenID Connect SSO (Authentik). Leave unset to keep local login only.
       # OIDC_ISSUER: https://portal.example.com/application/o/dashcams/
       # OIDC_CLIENT_ID: change-me

@@ -52,6 +52,7 @@ class Settings:
     registry_timeout: float = 10.0
     expose_truck_ports: bool = False
     session_max_age: int = 14 * 86400
+    ohw_employees_api_key: str = ""
     oidc_issuer: str | None = None
     oidc_client_id: str | None = None
     oidc_client_secret: str | None = None
@@ -114,6 +115,7 @@ class Settings:
             registry_timeout=float(e.get("REGISTRY_TIMEOUT", "10") or 10),
             expose_truck_ports=_bool(e.get("EXPOSE_TRUCK_PORTS"), False),
             session_max_age=_int(e.get("SESSION_MAX_AGE"), 14 * 86400),
+            ohw_employees_api_key=(e.get("OHW_EMPLOYEES_API_KEY") or "").strip(),
             oidc_issuer=_optional(e.get("OIDC_ISSUER")),
             oidc_client_id=_optional(e.get("OIDC_CLIENT_ID")),
             oidc_client_secret=_optional(e.get("OIDC_CLIENT_SECRET")),

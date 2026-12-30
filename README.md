@@ -90,13 +90,17 @@ host sources of `/data` and `/recordings`. If detection fails, set `HOST_DATA_DI
 ## Roles & Users
 
 - **`admin`**: full access — add/edit/delete trucks, start/stop/restart, view logs, pull updates,
-  and manage users (**Users** button in the top bar). The portal prevents deleting or demoting the
-  last remaining admin.
+  and manage users (**Users** button in the top bar). The portal prevents deleting, demoting, or
+  deactivating the last remaining active admin, and it also keeps at least one active local
+  fallback admin.
 - **`viewer`**: read-only fleet overview and full access to view trucks through `/t/<slug>/`;
   cannot create, modify, start/stop, or delete trucks, view container logs, pull images, or manage
   users.
 - Any signed-in **local** user can change their own password via **Password** in the top bar.
   The button is hidden for OIDC sessions.
+- Deactivated users stay in `/data/users.json` with `"active": false`. They cannot log in
+  locally or through SSO, and existing session cookies stop working. Re-adding the same
+  username or email through the provisioning API reactivates the account.
 
 ## OpenID Connect SSO (Authentik)
 
@@ -157,6 +161,7 @@ remains available so you can still create a fallback administrator.
 | `PUID` / `PGID` | `1000` / `1000` | User passed to truck containers and used for new folders |
 | `PORTAL_CONTAINER_NAME` | container hostname | Used to find the portal container for host-path detection |
 | `HOST_DATA_DIR` / `HOST_RECORDINGS_DIR` | auto-detected | Override host paths for truck bind mounts |
+| `OHW_EMPLOYEES_API_KEY` | unset | Service key for `/api/provisioning/users`. Leave unset to keep the provisioning API disabled (503). |
 | `OIDC_ISSUER` | unset | OIDC issuer URL, e.g. `https://portal.example.com/application/o/dashcams/` |
 | `OIDC_CLIENT_ID` | unset | OIDC client id |
 | `OIDC_CLIENT_SECRET` | unset | OIDC client secret (never commit a real value) |
@@ -172,6 +177,40 @@ remains available so you can still create a fallback administrator.
 - **Public**: `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/setup` (locked after first local admin), `POST /api/auth/login`, `GET /api/auth/oidc/login`, `GET /api/auth/oidc/callback`
 - **Authenticated (`viewer` & `admin`)**: `POST /api/auth/logout`, `POST /api/auth/password` (local accounts only), `GET /api/system`, `GET /api/trucks`, `GET /api/trucks/{slug}`, `/t/{slug}/*` (HTTP & WebSocket proxy)
 - **Admin only**: `GET|POST /api/users`, `PATCH|DELETE /api/users/{username}`, `POST /api/trucks`, `PATCH|DELETE /api/trucks/{slug}`, `POST /api/trucks/{slug}/start|stop|restart|recreate`, `GET /api/trucks/{slug}/logs`, `POST /api/image/pull`, `POST /api/image/check`, `POST /api/trucks-recreate-all`, `POST /api/reconcile`
+- **OHW Employees provisioning** (service key, not a browser session): `GET|POST /api/provisioning/users`, `POST /api/provisioning/users/{id}/deactivate`
+
+### OHW Employees provisioning API
+
+Olive Hill Welding & Fab's central **OHW Employees** hub can list, add/update, and deactivate
+portal users with a dedicated service key. Set `OHW_EMPLOYEES_API_KEY` in the stack environment
+and send it as `Authorization: Bearer <key>` or `X-API-Key: <key>`. Comparisons use
+`hmac.compare_digest`. If the variable is unset or empty, every provisioning route returns **503**.
+A missing or wrong key returns **401**. Browser session cookies are not accepted.
+
+Responses never include password hashes or other secrets. Each user object includes
+`id` (the username), `username`, `email`, `name`, `role`, `active`, and `status`
+(`active` or `disabled`).
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| `GET` | `/api/provisioning/users` | List every portal user, including deactivated accounts. |
+| `POST` | `/api/provisioning/users` | Idempotent create-or-update. Match by `username` or `email`. New users default to role `viewer`. If `password` is omitted on create, a random password is stored and the employee cannot log in until a password is set. Repeating the same POST updates the existing record and reactivates a previously deactivated user. Returns **201** on create and **200** on update. |
+| `POST` | `/api/provisioning/users/{id}/deactivate` | Idempotent disable. `{id}` may be a username or email. The user record is kept; login is blocked. Repeating the call on an already disabled user returns **200**. Unknown users return **404**. The last remaining active admin cannot be deactivated (**409**). |
+
+Example:
+
+```bash
+curl -sS -H "Authorization: Bearer $OHW_EMPLOYEES_API_KEY" \
+  http://192.168.8.41:8090/api/provisioning/users
+
+curl -sS -X POST -H "X-API-Key: $OHW_EMPLOYEES_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"jane.doe@olivehillwelding.com","name":"Jane Doe","password":"viewerpass123"}' \
+  http://192.168.8.41:8090/api/provisioning/users
+
+curl -sS -X POST -H "Authorization: Bearer $OHW_EMPLOYEES_API_KEY" \
+  http://192.168.8.41:8090/api/provisioning/users/jane.doe@olivehillwelding.com/deactivate
+```
 
 ## Development
 

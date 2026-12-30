@@ -824,8 +824,10 @@ async function showUsersModal() {
             users.map(u => {
               const isSelf = state.user && u.username.toLowerCase() === state.user.username.toLowerCase();
               const nextRole = u.role === "admin" ? "viewer" : "admin";
+              const disabled = u.active === false || u.status === "disabled";
               return '<tr data-user="' + esc(u.username) + '">' +
-                '<td><b>' + esc(u.username) + '</b>' + (isSelf ? ' <span class="muted">(you)</span>' : '') + '</td>' +
+                '<td><b>' + esc(u.username) + '</b>' + (isSelf ? ' <span class="muted">(you)</span>' : '') +
+                  (disabled ? ' <span class="muted">(disabled)</span>' : '') + '</td>' +
                 '<td><span class="role-tag ' + (u.role === "admin" ? "admin" : "") + '">' + esc(u.role) + '</span></td>' +
                 '<td class="muted">' + esc((u.created_at || "").slice(0, 10)) + '</td>' +
                 '<td class="acts">' +
