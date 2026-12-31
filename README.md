@@ -177,7 +177,7 @@ remains available so you can still create a fallback administrator.
 - **Public**: `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/setup` (locked after first local admin), `POST /api/auth/login`, `GET /api/auth/oidc/login`, `GET /api/auth/oidc/callback`
 - **Authenticated (`viewer` & `admin`)**: `POST /api/auth/logout`, `POST /api/auth/password` (local accounts only), `GET /api/system`, `GET /api/trucks`, `GET /api/trucks/{slug}`, `/t/{slug}/*` (HTTP & WebSocket proxy)
 - **Admin only**: `GET|POST /api/users`, `PATCH|DELETE /api/users/{username}`, `POST /api/trucks`, `PATCH|DELETE /api/trucks/{slug}`, `POST /api/trucks/{slug}/start|stop|restart|recreate`, `GET /api/trucks/{slug}/logs`, `POST /api/image/pull`, `POST /api/image/check`, `POST /api/trucks-recreate-all`, `POST /api/reconcile`
-- **OHW Employees provisioning** (service key, not a browser session): `GET|POST /api/provisioning/users`, `POST /api/provisioning/users/{id}/deactivate`
+- **OHW Employees provisioning** (service key, not a browser session): `GET|POST /api/provisioning/users`, `PATCH /api/provisioning/users/{id}/employee-id`, `POST /api/provisioning/users/{id}/deactivate`
 
 ### OHW Employees provisioning API
 
@@ -188,13 +188,19 @@ and send it as `Authorization: Bearer <key>` or `X-API-Key: <key>`. Comparisons 
 A missing or wrong key returns **401**. Browser session cookies are not accepted.
 
 Responses never include password hashes or other secrets. Each user object includes
-`id` (the username), `username`, `email`, `name`, `role`, `active`, and `status`
-(`active` or `disabled`).
+`id` (the username), `username`, `email`, `name`, `role`, `active`, `status`
+(`active` or `disabled`), and optional `paychex_employee_id`.
+
+Existing `/data/users.json` records without `paychex_employee_id` continue to load.
+When Authentik includes `paychex_employee_id` (or `employeeId`) in the ID token or
+userinfo claims, OIDC login stores that value on the SSO account if no other user
+already holds it.
 
 | Method | Path | Behavior |
 | --- | --- | --- |
 | `GET` | `/api/provisioning/users` | List every portal user, including deactivated accounts. |
-| `POST` | `/api/provisioning/users` | Idempotent create-or-update. Match by `username` or `email`. New users default to role `viewer`. If `password` is omitted on create, a random password is stored and the employee cannot log in until a password is set. Repeating the same POST updates the existing record and reactivates a previously deactivated user. Returns **201** on create and **200** on update. |
+| `POST` | `/api/provisioning/users` | Idempotent create-or-update. Match by `paychex_employee_id` / `employeeId` first, then `username` or `email`. New users default to role `viewer`. If `password` is omitted on create, a random password is stored and the employee cannot log in until a password is set. Repeating the same POST updates the existing record and reactivates a previously deactivated user. Omitting the employee ID preserves any stored value. Returns **201** on create and **200** on update. Conflicting identifiers return **409**. |
+| `PATCH` | `/api/provisioning/users/{id}/employee-id` | Set only `paychex_employee_id`. Body may use `employeeId` or `paychex_employee_id`. `{id}` may be a username or email. Does not change role, password, or active status. Unknown users return **404**. If another user already holds that ID, returns **409**. |
 | `POST` | `/api/provisioning/users/{id}/deactivate` | Idempotent disable. `{id}` may be a username or email. The user record is kept; login is blocked. Repeating the call on an already disabled user returns **200**. Unknown users return **404**. The last remaining active admin cannot be deactivated (**409**). |
 
 Example:
@@ -205,8 +211,13 @@ curl -sS -H "Authorization: Bearer $OHW_EMPLOYEES_API_KEY" \
 
 curl -sS -X POST -H "X-API-Key: $OHW_EMPLOYEES_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"email":"jane.doe@olivehillwelding.com","name":"Jane Doe","password":"viewerpass123"}' \
+  -d '{"email":"jane.doe@olivehillwelding.com","name":"Jane Doe","employeeId":"1042","password":"viewerpass123"}' \
   http://192.168.8.41:8090/api/provisioning/users
+
+curl -sS -X PATCH -H "Authorization: Bearer $OHW_EMPLOYEES_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"employeeId":"1042"}' \
+  http://192.168.8.41:8090/api/provisioning/users/jane.doe/employee-id
 
 curl -sS -X POST -H "Authorization: Bearer $OHW_EMPLOYEES_API_KEY" \
   http://192.168.8.41:8090/api/provisioning/users/jane.doe@olivehillwelding.com/deactivate

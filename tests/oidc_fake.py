@@ -97,6 +97,15 @@ class FakeOidcProvider:
         }
         if self.include_groups_in_id_token:
             claims["groups"] = user.get("groups") or []
+        for key, value in user.items():
+            if key.startswith("_"):
+                continue
+            if key == "groups" and not self.include_groups_in_id_token:
+                continue
+            if key in {"paychex_employee_id", "employeeId", "employee_id"} and user.get("_userinfo_only_employee_id"):
+                continue
+            if key not in claims and value is not None:
+                claims[key] = value
         return jwt.encode(claims, self.private_key, algorithm="RS256", headers={"kid": self.kid})
 
     def handler(self, request: httpx.Request) -> httpx.Response:

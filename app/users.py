@@ -14,10 +14,12 @@ from .store import utcnow_iso
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,39}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+PAYCHEX_EMPLOYEE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 VALID_ROLES = {"admin", "viewer"}
 MIN_PASSWORD_LEN = 8
 MAX_NAME_LEN = 120
 MAX_EMAIL_LEN = 254
+MAX_PAYCHEX_EMPLOYEE_ID_LEN = 64
 
 
 class UserError(Exception):
@@ -33,6 +35,14 @@ def normalize_username(username: str) -> str:
 
 def normalize_email(email: str | None) -> str:
     return (email or "").strip().lower()
+
+
+def normalize_paychex_employee_id(value: str | int | None) -> str:
+    if value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return str(value)
+    return str(value).strip()
 
 
 def is_active_record(record: dict | None) -> bool:
@@ -88,6 +98,36 @@ def validate_name(name: str | None) -> str | None:
     return raw
 
 
+def validate_paychex_employee_id(value: str | int | None) -> str | None:
+    """Return a normalized Paychex employee ID, or None when omitted/blank."""
+    if value is None or isinstance(value, bool):
+        if isinstance(value, bool):
+            raise UserError("Paychex employee ID must be a string.", 422)
+        return None
+    if isinstance(value, int):
+        raw = str(value)
+    elif isinstance(value, str):
+        raw = value.strip()
+    else:
+        raise UserError("Paychex employee ID must be a string.", 422)
+    if raw == "":
+        return None
+    if len(raw) > MAX_PAYCHEX_EMPLOYEE_ID_LEN or not PAYCHEX_EMPLOYEE_ID_RE.match(raw):
+        raise UserError(
+            "Paychex employee ID must be 1–64 characters "
+            "(letters, numbers, dot, dash, underscore) and start with a letter or number.",
+            422,
+        )
+    return raw
+
+
+def record_paychex_employee_id(record: dict | None) -> str | None:
+    if not record:
+        return None
+    raw = normalize_paychex_employee_id(record.get("paychex_employee_id"))
+    return raw or None
+
+
 def username_from_email(email: str) -> str:
     """Derive a portal username from an email local-part."""
     local = (email or "").split("@", 1)[0]
@@ -132,6 +172,7 @@ def public_user(record: dict) -> dict:
         "updated_at": record.get("updated_at"),
         "auth_provider": provider,
         "has_local_password": has_local_password,
+        "paychex_employee_id": record_paychex_employee_id(record),
     }
 
 
@@ -254,6 +295,29 @@ class UserStore:
                 return u
         return None
 
+    def _paychex_owner_unlocked(
+        self, paychex_employee_id: str | None, exclude_key: str | None = None
+    ) -> dict | None:
+        needle = normalize_paychex_employee_id(paychex_employee_id)
+        if not needle:
+            return None
+        for key, u in self._users.items():
+            if exclude_key is not None and key == exclude_key:
+                continue
+            if normalize_paychex_employee_id(u.get("paychex_employee_id")) == needle:
+                return u
+        return None
+
+    def _assign_paychex_employee_id_unlocked(self, record: dict, paychex_employee_id: str) -> None:
+        key = normalize_username(record["username"])
+        owner = self._paychex_owner_unlocked(paychex_employee_id, exclude_key=key)
+        if owner is not None:
+            raise UserError(
+                f"Paychex employee ID '{paychex_employee_id}' is already assigned to another user.",
+                409,
+            )
+        record["paychex_employee_id"] = paychex_employee_id
+
     def _unique_username_unlocked(self, base: str) -> str:
         candidate = validate_username(base)
         key = normalize_username(candidate)
@@ -323,6 +387,7 @@ class UserStore:
                 "email": email,
                 "active": True,
                 "auth_provider": "local",
+                "paychex_employee_id": None,
                 "created_at": now,
                 "updated_at": now,
             }
@@ -349,6 +414,7 @@ class UserStore:
                 "email": None,
                 "active": True,
                 "auth_provider": "local",
+                "paychex_employee_id": None,
                 "created_at": now,
                 "updated_at": now,
             }
@@ -402,28 +468,38 @@ class UserStore:
         name: str | None = None,
         role: str | None = None,
         password: str | None = None,
+        paychex_employee_id: str | int | None = None,
     ) -> tuple[dict, bool]:
         """Create or update a user. Returns (public_user, created)."""
         email = validate_email(email)
         name = validate_name(name)
         display = validate_username(username) if username else None
         new_role = validate_role(role) if role is not None else None
+        paychex = validate_paychex_employee_id(paychex_employee_id)
         if password is not None:
             validate_password(password)
 
-        if not display and not email:
-            raise UserError("Provide a username or email.", 422)
+        if not display and not email and not paychex:
+            raise UserError("Provide a username, email, or Paychex employee ID.", 422)
 
         with self._lock:
+            by_paychex = self._paychex_owner_unlocked(paychex) if paychex else None
             by_username = self._users.get(normalize_username(display)) if display else None
             by_email = self._email_owner_unlocked(email) if email else None
-            if by_username is not None and by_email is not None and by_username is not by_email:
-                raise UserError("Username and email refer to different users.", 409)
+            matched = [u for u in (by_paychex, by_username, by_email) if u is not None]
+            unique_keys = {normalize_username(u["username"]) for u in matched}
+            if len(unique_keys) > 1:
+                raise UserError(
+                    "Paychex employee ID, username, and email refer to different users.",
+                    409,
+                )
 
-            existing = by_username or by_email
+            existing = by_paychex or by_username or by_email
             now = utcnow_iso()
 
             if existing is None:
+                if display is None and not email:
+                    raise UserError("Provide a username or email.", 422)
                 if display is None:
                     display = self._unique_username_unlocked(username_from_email(email or ""))
                 key = normalize_username(display)
@@ -437,6 +513,7 @@ class UserStore:
                     "email": email,
                     "active": True,
                     "auth_provider": "local",
+                    "paychex_employee_id": paychex,
                     "created_at": now,
                     "updated_at": now,
                 }
@@ -447,7 +524,7 @@ class UserStore:
             key = normalize_username(existing["username"])
             oidc_only = not existing.get("password_hash") and (existing.get("auth_provider") or "") == "oidc"
             if display is not None and normalize_username(display) != key:
-                raise UserError("Username does not match the existing user for that email.", 409)
+                raise UserError("Username does not match the existing user for that email or employee ID.", 409)
             if email is not None:
                 owner = self._email_owner_unlocked(email, exclude_key=key)
                 if owner is not None:
@@ -465,10 +542,26 @@ class UserStore:
                 existing["password_hash"] = hash_password(password)
                 if not existing.get("auth_provider"):
                     existing["auth_provider"] = "local"
+            if paychex is not None:
+                self._assign_paychex_employee_id_unlocked(existing, paychex)
             existing["active"] = True
             existing["updated_at"] = now
             self._save()
             return public_user(existing), False
+
+    def set_paychex_employee_id(self, ident: str, paychex_employee_id: str | int | None) -> dict:
+        """Update only the Paychex employee ID for an existing user."""
+        paychex = validate_paychex_employee_id(paychex_employee_id)
+        if paychex is None:
+            raise UserError("Provide a Paychex employee ID.", 422)
+        with self._lock:
+            u = self._lookup_unlocked(ident)
+            if u is None:
+                raise UserError(f"User '{ident}' not found.", 404)
+            self._assign_paychex_employee_id_unlocked(u, paychex)
+            u["updated_at"] = utcnow_iso()
+            self._save()
+            return public_user(u)
 
     def deactivate(self, ident: str) -> dict:
         """Disable a user in place so history is kept and login is blocked."""
@@ -553,6 +646,7 @@ class UserStore:
         username_hint: str,
         email: str | None,
         role: str,
+        paychex_employee_id: str | int | None = None,
     ) -> dict:
         """Create or update an OIDC-managed account.
 
@@ -564,6 +658,11 @@ class UserStore:
             raise UserError("OIDC subject is missing.", 401)
         role = validate_role(role)
         email_norm = (email or "").strip() or None
+        try:
+            paychex = validate_paychex_employee_id(paychex_employee_id)
+        except UserError:
+            # Ignore malformed Authentik claims so SSO login still succeeds.
+            paychex = None
         now = utcnow_iso()
         with self._lock:
             existing = None
@@ -580,11 +679,20 @@ class UserStore:
                 existing["auth_provider"] = "oidc"
                 if email_norm:
                     existing["email"] = email_norm
+                if paychex is not None:
+                    owner = self._paychex_owner_unlocked(
+                        paychex, exclude_key=normalize_username(existing["username"])
+                    )
+                    if owner is None:
+                        existing["paychex_employee_id"] = paychex
                 existing["updated_at"] = now
                 self._save()
                 return public_user(existing)
 
             username = self._allocate_username(username_hint or email_norm or sub)
+            assigned_paychex = None
+            if paychex is not None and self._paychex_owner_unlocked(paychex) is None:
+                assigned_paychex = paychex
             rec = {
                 "username": username,
                 "role": role,
@@ -592,6 +700,7 @@ class UserStore:
                 "oidc_sub": sub,
                 "email": email_norm,
                 "active": True,
+                "paychex_employee_id": assigned_paychex,
                 "created_at": now,
                 "updated_at": now,
             }

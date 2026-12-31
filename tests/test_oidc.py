@@ -495,3 +495,101 @@ def test_oidc_login_discovery_failure_redirects(settings, fake_client):
         response = tc.get("/api/auth/oidc/login", follow_redirects=False)
         assert response.status_code == 302
         assert "oidc_error=" in response.headers["location"]
+
+
+def test_oidc_login_persists_paychex_employee_id_from_claims(settings, fake_client):
+    from app.users import UserStore
+
+    provider = FakeOidcProvider()
+    app = make_oidc_app(settings, fake_client, provider)
+    with TestClient(app) as tc:
+        response = complete_login(
+            tc,
+            provider,
+            {
+                "sub": "paychex-1",
+                "preferred_username": "casey",
+                "email": "casey@example.com",
+                "email_verified": True,
+                "groups": ["Office"],
+                "paychex_employee_id": "7788",
+            },
+        )
+        assert response.status_code == 302, response.text
+        assert response.headers["location"] == "/"
+        store = UserStore(settings.users_file)
+        user = store.get("casey")
+        assert user is not None
+        assert user["paychex_employee_id"] == "7788"
+        assert user["auth_provider"] == "oidc"
+
+        again = complete_login(
+            tc,
+            provider,
+            {
+                "sub": "paychex-1",
+                "preferred_username": "casey",
+                "email": "casey@example.com",
+                "email_verified": True,
+                "groups": ["Office"],
+            },
+        )
+        assert again.status_code == 302
+        assert UserStore(settings.users_file).get("casey")["paychex_employee_id"] == "7788"
+
+
+def test_oidc_login_skips_conflicting_paychex_employee_id(settings, fake_client):
+    from app.users import UserStore
+
+    store = UserStore(settings.users_file)
+    store.setup_initial_admin("admin", "adminpassword123")
+    store.upsert(username="welder1", email="welder1@ohw.example", paychex_employee_id="7788")
+
+    provider = FakeOidcProvider()
+    app = make_oidc_app(settings, fake_client, provider)
+    with TestClient(app) as tc:
+        response = complete_login(
+            tc,
+            provider,
+            {
+                "sub": "paychex-2",
+                "preferred_username": "casey",
+                "email": "casey@example.com",
+                "email_verified": True,
+                "groups": ["Office"],
+                "employeeId": "7788",
+            },
+        )
+        assert response.status_code == 302, response.text
+        assert response.headers["location"] == "/"
+        users = {u["username"]: u for u in UserStore(settings.users_file).list()}
+        assert users["welder1"]["paychex_employee_id"] == "7788"
+        assert users["casey"]["paychex_employee_id"] is None
+        assert users["casey"]["auth_provider"] == "oidc"
+
+
+def test_oidc_login_reads_paychex_employee_id_from_userinfo(settings, fake_client):
+    from app.users import UserStore
+
+    provider = FakeOidcProvider()
+    app = make_oidc_app(settings, fake_client, provider)
+    with TestClient(app) as tc:
+        response = complete_login(
+            tc,
+            provider,
+            {
+                "sub": "paychex-3",
+                "preferred_username": "riley",
+                "email": "riley@example.com",
+                "email_verified": True,
+                "groups": ["Office"],
+                "paychex_employee_id": "8899",
+                "_userinfo_only_employee_id": True,
+            },
+        )
+        assert response.status_code == 302, response.text
+        assert response.headers["location"] == "/"
+        assert provider.userinfo_hits >= 1
+        user = UserStore(settings.users_file).get("riley")
+        assert user is not None
+        assert user["paychex_employee_id"] == "8899"

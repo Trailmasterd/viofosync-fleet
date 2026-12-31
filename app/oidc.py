@@ -104,6 +104,25 @@ def username_hint(claims: dict) -> str:
     return "user"
 
 
+def extract_paychex_employee_id(claims: dict | None) -> str | None:
+    """Read an optional Paychex employee ID from Authentik ID-token or userinfo claims."""
+    if not isinstance(claims, dict):
+        return None
+    for key in ("paychex_employee_id", "employeeId", "employee_id"):
+        value = claims.get(key)
+        if value is None or isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            text = str(value)
+        elif isinstance(value, str):
+            text = value.strip()
+        else:
+            continue
+        if text:
+            return text
+    return None
+
+
 def identity_complete(claims: dict) -> bool:
     return bool(claims.get("sub")) and bool(
         claims.get("preferred_username") or claims.get("email") or claims.get("nickname")
@@ -299,7 +318,7 @@ class OidcClient:
     def resolve_claims(self, token_payload: dict, nonce: str) -> dict:
         claims = self.verify_id_token(token_payload["id_token"], nonce)
         groups = extract_groups(claims)
-        if not groups or not identity_complete(claims):
+        if not groups or not identity_complete(claims) or not extract_paychex_employee_id(claims):
             userinfo = self.fetch_userinfo(token_payload.get("access_token"))
             if userinfo:
                 if userinfo.get("sub") and claims.get("sub") and userinfo.get("sub") != claims.get("sub"):
