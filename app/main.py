@@ -24,7 +24,15 @@ from .auth import (
 from .config import Settings
 from .docker_manager import DockerManager, DockerUnavailable
 from .fleet import FleetError, FleetService, probe_all
-from .oidc import OidcClient, OidcError, extract_groups, map_role, pkce_pair, username_hint
+from .oidc import (
+    OidcClient,
+    OidcError,
+    extract_groups,
+    extract_paychex_employee_id,
+    map_role,
+    pkce_pair,
+    username_hint,
+)
 from .provisioning import require_provisioning_key
 from .proxy import router as proxy_router
 from .users import UserError, UserStore
@@ -78,6 +86,33 @@ class ProvisioningUserUpsert(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     role: str | None = None
     password: str | None = Field(default=None, min_length=8, max_length=200)
+    employeeId: str | int | None = None
+    paychex_employee_id: str | int | None = None
+
+
+class ProvisioningEmployeeIdUpdate(BaseModel):
+    employeeId: str | int | None = None
+    paychex_employee_id: str | int | None = None
+
+
+def _normalize_employee_id_input(value: str | int | None) -> str | None:
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def resolve_paychex_employee_id(
+    employee_id: str | int | None, paychex_employee_id: str | int | None
+) -> str | None:
+    left = _normalize_employee_id_input(employee_id)
+    right = _normalize_employee_id_input(paychex_employee_id)
+    if left and right and left != right:
+        raise HTTPException(
+            status_code=422,
+            detail="employeeId and paychex_employee_id must match when both are provided.",
+        )
+    return right or left
 
 
 class TruckCreate(BaseModel):
@@ -331,6 +366,7 @@ def create_app(settings: Settings | None = None, docker=None) -> FastAPI:
                 username_hint=username_hint(claims),
                 email=claims.get("email") if isinstance(claims.get("email"), str) else None,
                 role=role,
+                paychex_employee_id=extract_paychex_employee_id(claims),
             )
         except UserError as exc:
             response = oidc_error_redirect(exc.message)
@@ -406,9 +442,21 @@ def create_app(settings: Settings | None = None, docker=None) -> FastAPI:
             name=body.name,
             role=body.role,
             password=body.password,
+            paychex_employee_id=resolve_paychex_employee_id(body.employeeId, body.paychex_employee_id),
         )
         response.status_code = 201 if created else 200
         return user
+
+    @app.patch("/api/provisioning/users/{user_id}/employee-id")
+    def provisioning_set_employee_id(
+        user_id: str,
+        body: ProvisioningEmployeeIdUpdate,
+        _auth: None = Depends(require_provisioning_key),
+    ):
+        paychex = resolve_paychex_employee_id(body.employeeId, body.paychex_employee_id)
+        if not paychex:
+            raise HTTPException(status_code=422, detail="Provide employeeId or paychex_employee_id.")
+        return users().set_paychex_employee_id(user_id, paychex)
 
     @app.post("/api/provisioning/users/{user_id}/deactivate")
     def provisioning_deactivate_user(
